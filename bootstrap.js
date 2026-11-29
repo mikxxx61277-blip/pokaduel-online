@@ -436,9 +436,246 @@ async function handleAlphaLobby(req,res){
  }catch(e){const m=String(e&&e.message||e);return json(res,m==='ACCOUNT_AUTH_REQUIRED'?401:m==='ACCOUNT_TEST_ONLY'?403:503,{ok:false,error:m.startsWith('ACCOUNT_')?m:'LOBBY_UNAVAILABLE'});}
 }
 
+
+/* V34.12B: isolated unranked private games. No persistent writes. */
+const betaLobby=(()=>{
+const SUITS=['♠','♥','♦','♣'];
+const RANKS=['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+
+const RV={
+  '2':2,
+  '3':3,
+  '4':4,
+  '5':5,
+  '6':6,
+  '7':7,
+  '8':8,
+  '9':9,
+  '10':10,
+  'J':11,
+  'Q':12,
+  'K':13,
+  'A':14
+};
+
+function eval5(cs){
+  const rs=cs
+    .map(c=>RV[c.r])
+    .sort((a,b)=>b-a);
+
+  const cnt={};
+
+  rs.forEach(r=>{
+    cnt[r]=(cnt[r]||0)+1;
+  });
+
+  const g=Object.entries(cnt)
+    .map(([r,n])=>({
+      r:+r,
+      n
+    }))
+    .sort(
+      (a,b)=>b.n-a.n||b.r-a.r
+    );
+
+  const flush=cs.every(
+    c=>c.s===cs[0].s
+  );
+
+  const u=[
+    ...new Set(rs)
+  ].sort((a,b)=>b-a);
+
+  let st=0;
+
+  if(u.length===5){
+    if(u[0]-u[4]===4){
+      st=u[0];
+    }else if(
+      u.join(',')==='14,5,4,3,2'
+    ){
+      st=5;
+    }
+  }
+
+  if(flush&&st){
+    return{
+      c:8,
+      t:[st],
+      n:'Quinte flush'
+    };
+  }
+
+  if(g[0].n===4){
+    return{
+      c:7,
+      t:[g[0].r,g[1].r],
+      n:'Carré'
+    };
+  }
+
+  if(
+    g[0].n===3 &&
+    g[1].n===2
+  ){
+    return{
+      c:6,
+      t:[g[0].r,g[1].r],
+      n:'Full'
+    };
+  }
+
+  if(flush){
+    return{
+      c:5,
+      t:rs,
+      n:'Couleur'
+    };
+  }
+
+  if(st){
+    return{
+      c:4,
+      t:[st],
+      n:'Suite'
+    };
+  }
+
+  if(g[0].n===3){
+    return{
+      c:3,
+      t:[
+        g[0].r,
+        ...g
+          .slice(1)
+          .map(x=>x.r)
+          .sort((a,b)=>b-a)
+      ],
+      n:'Brelan'
+    };
+  }
+
+  if(
+    g[0].n===2 &&
+    g[1].n===2
+  ){
+    const hi=Math.max(
+      g[0].r,
+      g[1].r
+    );
+
+    const lo=Math.min(
+      g[0].r,
+      g[1].r
+    );
+
+    return{
+      c:2,
+      t:[hi,lo,g[2].r],
+      n:'Deux paires'
+    };
+  }
+
+  if(g[0].n===2){
+    return{
+      c:1,
+      t:[
+        g[0].r,
+        ...g
+          .slice(1)
+          .map(x=>x.r)
+          .sort((a,b)=>b-a)
+      ],
+      n:'Paire'
+    };
+  }
+
+  return{
+    c:0,
+    t:rs,
+    n:'Carte haute'
+  };
+}
+
+function cmp(a,b){
+  if(a.c!==b.c){
+    return a.c>b.c?1:-1;
+  }
+
+  for(
+    let i=0;
+    i<Math.max(
+      a.t.length,
+      b.t.length
+    );
+    i++
+  ){
+    const x=a.t[i]||0;
+    const y=b.t[i]||0;
+
+    if(x!==y){
+      return x>y?1:-1;
+    }
+  }
+
+  return 0;
+}
+
+
+const rooms=new Map(),seats=new Map(),attempts=new Map();
+const TTL=20*60*1000,PRESENT=25000;
+function remove(r){rooms.delete(r.code);for(const p of r.players)if(seats.get(p.uid)===r.code)seats.delete(p.uid);}
+function prune(now){for(const r of rooms.values())if(r.expires<=now)remove(r);for(const [u,a] of attempts)if(a.until<=now)attempts.delete(u);}
+function start(r){
+ const deck=SUITS.flatMap(s=>RANKS.map(r=>({r,s})));
+ for(let i=deck.length-1;i>0;i--){const j=crypto.randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
+ const starter=r.game?1-r.game.starter:crypto.randomInt(2),cols=[[],[]];for(let i=0;i<5;i++){cols[starter].push([deck.shift()]);cols[1-starter].push([deck.shift()]);}
+ r.game={id:crypto.randomBytes(16).toString('hex'),rev:0,deck,cols,starter,turn:starter,draw:null,counts:[0,0],discards:[null,null],result:null};r.players.forEach(p=>p.ready=false);
+}
+function finish(g){
+ const h=g.cols[0].map(eval5),a=g.cols[1].map(eval5),rows=h.map((x,i)=>({j1:x.n,j2:a[i].n,winner:cmp(x,a[i])>0?0:cmp(x,a[i])<0?1:null}));
+ const wins=[rows.filter(x=>x.winner===0).length,rows.filter(x=>x.winner===1).length];let winner,reason='Majorité de colonnes';
+ if(wins[0]!==wins[1])winner=wins[0]>wins[1]?0:1;else{const x=h.slice().sort((a,b)=>-cmp(a,b)),y=a.slice().sort((a,b)=>-cmp(a,b));let c=0;for(let i=0;i<5&&!c;i++)c=cmp(x[i],y[i]);winner=c?c>0?0:1:1-g.starter;reason=c?'Départage global par les meilleures mains':'Égalité parfaite : le second joueur gagne';}
+ g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
+}
+function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
+ return {code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready,connected:now-p.seen<=PRESENT})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result}:null,aborted:!!r.aborted};
+}
+function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
+return async function(req,res){try{
+ const {uid}=await verifyAccount(req,true),p=await readJson(req,2048),now=Date.now();prune(now);
+ const action=p?.action;let r=rooms.get(seats.get(uid));
+ if(!['create','join','status','ready','leave','draw','place','discard'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
+ if(action==='create'||action==='join'){
+  if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
+  let a=attempts.get(uid);if(!a){a={count:0,until:now+60000};attempts.set(uid,a);}if(++a.count>10)return fail(res,429,'TRY_LATER',null,uid,now);
+  if(action==='create'){if(rooms.size>=100)return fail(res,503,'LOBBY_FULL',null,uid,now);let code;do{code=crypto.randomBytes(5).toString('hex').toUpperCase()}while(rooms.has(code));r={code,players:[{uid,ready:false,seen:now}],expires:now+TTL,game:null};rooms.set(code,r);}
+  else{const code=String(p.code||'').trim().toUpperCase();if(!/^[A-F0-9]{10}$/.test(code))return fail(res,400,'BAD_ROOM_CODE',null,uid,now);r=rooms.get(code);if(!r||r.players.length!==1||r.game||r.aborted)return fail(res,404,'ROOM_UNAVAILABLE',null,uid,now);r.players.push({uid,ready:false,seen:now});}
+  seats.set(uid,r.code);
+ }
+ if(!r)return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
+ const me=r.players.findIndex(x=>x.uid===uid);if(me<0)return fail(res,403,'NOT_MEMBER',null,uid,now);
+ r.players[me].seen=now;r.expires=now+TTL;
+ if(action==='leave'){if(r.game&&!r.game.result){r.aborted=true;}remove(r);return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});}
+ if(action==='ready'){if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r);}
+ if(['draw','place','discard'].includes(action)){
+  const g=r.game;if(!g||g.result||p.gameId!==g.id||p.rev!==g.rev)return fail(res,409,'STALE_GAME',r,uid,now);
+  if(g.turn!==me)return fail(res,409,'NOT_YOUR_TURN',r,uid,now);
+  if(action==='draw'){if(g.draw||!g.deck.length||g.counts[me]>=21)return fail(res,409,'DRAW_NOT_ALLOWED',r,uid,now);g.draw=g.deck.shift();g.counts[me]++;}
+  else{if(!g.draw)return fail(res,409,'DRAW_FIRST',r,uid,now);
+   if(action==='discard'){if(g.discards[me])return fail(res,409,'ALREADY_DISCARDED',r,uid,now);g.discards[me]=g.draw;}
+   else{if(!Number.isInteger(p.column)||p.column<0||p.column>4||g.cols[me][p.column].length>=5||g.counts[me]===21&&!g.discards[me])return fail(res,409,'PLACE_NOT_ALLOWED',r,uid,now);g.cols[me][p.column].push(g.draw);}
+   g.draw=null;if(g.deck.length===0)finish(g);else g.turn=1-me;
+  }g.rev++;
+ }
+ return json(res,200,{ok:true,room:view(r,uid,now),stage:'GAME_TEST'});
+}catch(e){const m=String(e?.message||e);return json(res,m==='ACCOUNT_AUTH_REQUIRED'?401:m==='ACCOUNT_TEST_ONLY'?403:503,{ok:false,error:m.startsWith('ACCOUNT_')?m:'LOBBY_UNAVAILABLE'});}};
+})();
+
 async function handleAccount(req,res,listener){
  const path=req.url.slice('/account'.length);
  if(path==='/lobby')return handleAlphaLobby(req,res);
+ if(path==='/lobby-game')return betaLobby(req,res);
  if(!accountPaths.has(path)&&!['/session/open','/session/close'].includes(path))return json(res,404,{ok:false,error:'ACCOUNT_ROUTE_DISABLED'});
  try{
   req.pdAccount=await verifyAccount(req);const h=req.pdAccount.h;req.pdAccount.dailyPlayerId='ACCT-'+hash('POKADUEL-DAILY-ACCOUNT-V1:'+h).slice(0,32);
@@ -454,5 +691,5 @@ async function handleAccount(req,res,listener){
 }
 
 const original=http.createServer.bind(http);
-http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
+http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
 require('./server.js');
