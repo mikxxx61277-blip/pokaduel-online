@@ -664,7 +664,7 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready,connected:now-p.seen<=PRESENT})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result}:null,aborted:!!r.aborted};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result}:null,aborted:!!r.aborted};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
@@ -682,8 +682,16 @@ return async function(req,res){try{
  const me=r.players.findIndex(x=>x.uid===uid);if(me<0)return fail(res,403,'NOT_MEMBER',null,uid,now);
  settleTimeout(r,now);
  r.players[me].seen=now;r.expires=now+TTL;
- if(action==='leave'){if(r.game&&!r.game.result){r.aborted=true;}remove(r);return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});}
- if(action==='ready'){if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r,now);}
+ if(action==='leave'){
+  if(!r.game){remove(r);return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});}
+  const g=r.game;
+  if(!g.result){g.result={kind:'timeout',cause:'abandon',winner:1-me,reason:'Abandon du duel',rows:[],wins:[0,0],discards:g.discards};g.turn=null;g.draw=null;g.rev++;}
+  r.players[me].left=true;r.players.forEach(p=>p.ready=false);
+  if(seats.get(uid)===r.code)seats.delete(uid);
+  if(r.players.every(p=>p.left))remove(r);
+  return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
+ }
+ if(action==='ready'){if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r,now);}
  if(['draw','place','discard'].includes(action)){
   const g=r.game;if(!g||g.result||p.gameId!==g.id||p.rev!==g.rev)return fail(res,409,'STALE_GAME',r,uid,now);
   if(g.turn!==me)return fail(res,409,'NOT_YOUR_TURN',r,uid,now);
