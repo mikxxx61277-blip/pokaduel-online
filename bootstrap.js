@@ -624,13 +624,38 @@ function cmp(a,b){
 
 const rooms=new Map(),seats=new Map(),attempts=new Map();
 const TTL=20*60*1000,PRESENT=25000;
+const TURN_MS=60000;
+function firstDeadline(room){
+ const game=room.game;
+ let deadline={at:game.turnDeadline,player:game.turn,cause:'inaction'};
+ for(const [player,seat] of room.players.entries()){
+  const at=seat.seen+TURN_MS;
+  if(at<deadline.at || (at===deadline.at && player===game.turn))
+   deadline={at,player,cause:'disconnect'};
+ }
+ return deadline;
+}
+function settleTimeout(room,now){
+ const g=room.game;
+ if(!g || g.result)return;
+ const deadline=firstDeadline(room);
+ if(now<deadline.at)return;
+ const winner=1-deadline.player;
+ g.result={kind:'timeout',cause:deadline.cause,winner,reason:deadline.cause==='disconnect'?'Déconnexion de 60 secondes':'Temps de réflexion écoulé',rows:[],wins:[0,0],discards:g.discards};
+ g.turn=null;g.draw=null;g.rev++;
+}
 function remove(r){rooms.delete(r.code);for(const p of r.players)if(seats.get(p.uid)===r.code)seats.delete(p.uid);}
 function prune(now){for(const r of rooms.values())if(r.expires<=now)remove(r);for(const [u,a] of attempts)if(a.until<=now)attempts.delete(u);}
-function start(r){
+setInterval(()=>{
+ const now=Date.now();
+ for(const room of rooms.values())settleTimeout(room,now);
+ prune(now);
+},250).unref();
+function start(r,now){
  const deck=SUITS.flatMap(s=>RANKS.map(r=>({r,s})));
  for(let i=deck.length-1;i>0;i--){const j=crypto.randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
  const starter=r.game?1-r.game.starter:crypto.randomInt(2),cols=[[],[]];for(let i=0;i<5;i++){cols[starter].push([deck.shift()]);cols[1-starter].push([deck.shift()]);}
- r.game={id:crypto.randomBytes(16).toString('hex'),rev:0,deck,cols,starter,turn:starter,draw:null,counts:[0,0],discards:[null,null],result:null};r.players.forEach(p=>p.ready=false);
+ r.game={id:crypto.randomBytes(16).toString('hex'),rev:0,turnDeadline:now+TURN_MS,deck,cols,starter,turn:starter,draw:null,counts:[0,0],discards:[null,null],result:null};r.players.forEach(p=>p.ready=false);
 }
 function finish(g){
  const h=g.cols[0].map(eval5),a=g.cols[1].map(eval5),rows=h.map((x,i)=>({j1:x.n,j2:a[i].n,winner:cmp(x,a[i])>0?0:cmp(x,a[i])<0?1:null}));
@@ -639,7 +664,7 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready,connected:now-p.seen<=PRESENT})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result}:null,aborted:!!r.aborted};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready,connected:now-p.seen<=PRESENT})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result}:null,aborted:!!r.aborted};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
@@ -655,9 +680,10 @@ return async function(req,res){try{
  }
  if(!r)return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
  const me=r.players.findIndex(x=>x.uid===uid);if(me<0)return fail(res,403,'NOT_MEMBER',null,uid,now);
+ settleTimeout(r,now);
  r.players[me].seen=now;r.expires=now+TTL;
  if(action==='leave'){if(r.game&&!r.game.result){r.aborted=true;}remove(r);return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});}
- if(action==='ready'){if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r);}
+ if(action==='ready'){if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r,now);}
  if(['draw','place','discard'].includes(action)){
   const g=r.game;if(!g||g.result||p.gameId!==g.id||p.rev!==g.rev)return fail(res,409,'STALE_GAME',r,uid,now);
   if(g.turn!==me)return fail(res,409,'NOT_YOUR_TURN',r,uid,now);
@@ -665,7 +691,7 @@ return async function(req,res){try{
   else{if(!g.draw)return fail(res,409,'DRAW_FIRST',r,uid,now);
    if(action==='discard'){if(g.discards[me])return fail(res,409,'ALREADY_DISCARDED',r,uid,now);g.discards[me]=g.draw;}
    else{if(!Number.isInteger(p.column)||p.column<0||p.column>4||g.cols[me][p.column].length>=5||g.counts[me]===21&&!g.discards[me])return fail(res,409,'PLACE_NOT_ALLOWED',r,uid,now);g.cols[me][p.column].push(g.draw);}
-   g.draw=null;if(g.deck.length===0)finish(g);else g.turn=1-me;
+   g.draw=null;if(g.deck.length===0)finish(g);else {g.turn=1-me;g.turnDeadline=now+TURN_MS;}
   }g.rev++;
  }
  return json(res,200,{ok:true,room:view(r,uid,now),stage:'GAME_TEST'});
