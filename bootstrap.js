@@ -640,7 +640,7 @@ async function flushRecord(g){
  if(job.next>Date.now())return false;
  job.inflight=(async()=>{
   try{
-   const ok=await sb('rpc/pd_mp_record_v3412k',{method:'POST',body:JSON.stringify(job.body)});
+   const ok=await sb('rpc/pd_mp_record_v3412k',{method:'POST',body:JSON.stringify(job.body),signal:AbortSignal.timeout(10000)});
    if(ok!==true)throw Error('DUEL_RECORD_NOT_CONFIRMED');
    g.recorded=true;pendingRecords.delete(g.id);return true;
   }catch(e){job.next=Date.now()+3000;return false;}
@@ -648,7 +648,7 @@ async function flushRecord(g){
  try{return await job.inflight;}finally{job.inflight=null;}
 }
 async function privateDuelStats(uid){
- return await sb('rpc/pd_mp_stats_v3412k',{method:'POST',body:JSON.stringify({p_uid:uid})});
+ return await sb('rpc/pd_mp_stats_v3412k',{method:'POST',body:JSON.stringify({p_uid:uid}),signal:AbortSignal.timeout(10000)});
 }
 const TTL=20*60*1000,PRESENT=25000;
 const TURN_MS=60000;
