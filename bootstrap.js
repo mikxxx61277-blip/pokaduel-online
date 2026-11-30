@@ -623,6 +623,33 @@ function cmp(a,b){
 
 
 const rooms=new Map(),seats=new Map(),attempts=new Map();
+// One immutable terminal record per game, independent of room lifetime.
+const pendingRecords=new Map();
+function queueRecord(r){
+ const g=r.game;
+ if(!g?.result||g.recorded)return;
+ if(!pendingRecords.has(g.id)){
+  const result=g.result;
+  pendingRecords.set(g.id,{g,body:{p_id:g.id,p_0:r.players[0].uid,p_1:r.players[1].uid,p_winner:result.winner,p_cause:result.cause||'normal',p_c0:result.wins[0],p_c1:result.wins[1],p_finished:new Date().toISOString()},next:0,inflight:null});
+ }
+}
+async function flushRecord(g){
+ const job=pendingRecords.get(g.id);
+ if(!job)return !!g.recorded;
+ if(job.inflight)return job.inflight;
+ if(job.next>Date.now())return false;
+ job.inflight=(async()=>{
+  try{
+   const ok=await sb('rpc/pd_mp_record_v3412k',{method:'POST',body:JSON.stringify(job.body)});
+   if(ok!==true)throw Error('DUEL_RECORD_NOT_CONFIRMED');
+   g.recorded=true;pendingRecords.delete(g.id);return true;
+  }catch(e){job.next=Date.now()+3000;return false;}
+ })();
+ try{return await job.inflight;}finally{job.inflight=null;}
+}
+async function privateDuelStats(uid){
+ return await sb('rpc/pd_mp_stats_v3412k',{method:'POST',body:JSON.stringify({p_uid:uid})});
+}
 const TTL=20*60*1000,PRESENT=25000;
 const TURN_MS=60000;
 function firstDeadline(room){
@@ -642,13 +669,14 @@ function settleTimeout(room,now){
  if(now<deadline.at)return;
  const winner=1-deadline.player;
  g.result={kind:'timeout',cause:deadline.cause,winner,reason:deadline.cause==='disconnect'?'Déconnexion de 60 secondes':'Temps de réflexion écoulé',rows:[],wins:[0,0],discards:g.discards};
- g.turn=null;g.draw=null;g.rev++;
+ g.turn=null;g.draw=null;g.rev++;queueRecord(room);
 }
 function remove(r){rooms.delete(r.code);for(const p of r.players)if(seats.get(p.uid)===r.code)seats.delete(p.uid);}
 function prune(now){for(const r of rooms.values())if(r.expires<=now)remove(r);for(const [u,a] of attempts)if(a.until<=now)attempts.delete(u);}
 setInterval(()=>{
  const now=Date.now();
- for(const room of rooms.values())settleTimeout(room,now);
+ for(const room of rooms.values()){settleTimeout(room,now);queueRecord(room);}
+ for(const job of pendingRecords.values())void flushRecord(job.g);
  prune(now);
 },250).unref();
 function start(r,now){
@@ -664,12 +692,13 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result}:null,aborted:!!r.aborted};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
  const {uid}=await verifyAccount(req,true),p=await readJson(req,2048),now=Date.now();prune(now);
  const action=p?.action;let r=rooms.get(seats.get(uid));
+ if(action==='stats')return json(res,200,{ok:true,stats:await privateDuelStats(uid),stage:'GAME_TEST'});
  if(!['create','join','status','ready','leave','draw','place','discard'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
  if(action==='create'||action==='join'){
   if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
@@ -686,12 +715,13 @@ return async function(req,res){try{
   if(!r.game){remove(r);return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});}
   const g=r.game;
   if(!g.result){g.result={kind:'timeout',cause:'abandon',winner:1-me,reason:'Abandon du duel',rows:[],wins:[0,0],discards:g.discards};g.turn=null;g.draw=null;g.rev++;}
+  queueRecord(r);void flushRecord(g);
   r.players[me].left=true;r.players.forEach(p=>p.ready=false);
   if(seats.get(uid)===r.code)seats.delete(uid);
   if(r.players.every(p=>p.left))remove(r);
   return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
  }
- if(action==='ready'){if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r,now);}
+ if(action==='ready'){if(r.game?.result&&!r.game.recorded){queueRecord(r);void flushRecord(r.game);return fail(res,409,'RESULT_SAVING',r,uid,now);}if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r,now);}
  if(['draw','place','discard'].includes(action)){
   const g=r.game;if(!g||g.result||p.gameId!==g.id||p.rev!==g.rev)return fail(res,409,'STALE_GAME',r,uid,now);
   if(g.turn!==me)return fail(res,409,'NOT_YOUR_TURN',r,uid,now);
@@ -699,7 +729,7 @@ return async function(req,res){try{
   else{if(!g.draw)return fail(res,409,'DRAW_FIRST',r,uid,now);
    if(action==='discard'){if(g.discards[me])return fail(res,409,'ALREADY_DISCARDED',r,uid,now);g.discards[me]=g.draw;}
    else{if(!Number.isInteger(p.column)||p.column<0||p.column>4||g.cols[me][p.column].length>=5||g.counts[me]===21&&!g.discards[me])return fail(res,409,'PLACE_NOT_ALLOWED',r,uid,now);g.cols[me][p.column].push(g.draw);}
-   g.draw=null;if(g.deck.length===0)finish(g);else {g.turn=1-me;g.turnDeadline=now+TURN_MS;}
+   g.draw=null;if(g.deck.length===0){finish(g);queueRecord(r);void flushRecord(g);}else {g.turn=1-me;g.turnDeadline=now+TURN_MS;}
   }g.rev++;
  }
  return json(res,200,{ok:true,room:view(r,uid,now),stage:'GAME_TEST'});
