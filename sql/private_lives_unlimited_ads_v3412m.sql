@@ -3,7 +3,7 @@ create or replace function public.pd_mp_life_state_v3412m(p_uid uuid)
 returns jsonb language sql stable security invoker set search_path='' as $$
 select public.pd_mp_life_normalize_v3412m(coalesce((select lives from public.pd_mp_lives_v3412m where uid=p_uid),5),coalesce((select anchor from public.pd_mp_lives_v3412m where uid=p_uid),now()),now())
  || jsonb_build_object('testAdUnlimited',true)
-$;
+$$;
 create or replace function public.pd_mp_life_test_reward_v3412m(p_uid uuid,p_nonce text)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare s jsonb;l int;a timestamptz;
