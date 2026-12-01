@@ -653,7 +653,7 @@ async function flushRecord(g){
  if(job.next>Date.now())return false;
  job.inflight=(async()=>{
   try{
-   const ok=await sb('rpc/pd_mp_record_v3412l',{method:'POST',body:JSON.stringify(job.body),signal:AbortSignal.timeout(10000)});
+   const ok=await sb('rpc/pd_mp_record_v3412m',{method:'POST',body:JSON.stringify(job.body),signal:AbortSignal.timeout(10000)});
    if(ok!==true)throw Error('DUEL_RECORD_NOT_CONFIRMED');
    g.recorded=true;pendingRecords.delete(g.id);return true;
   }catch(e){job.next=Date.now()+3000;return false;}
@@ -665,6 +665,10 @@ async function privateDuelStats(uid){
 }
 const TTL=20*60*1000,PRESENT=25000;
 const TURN_MS=60000;
+function pendingFor(uid){for(const j of pendingRecords.values())if(j.body.p_0===uid||j.body.p_1===uid)return true;return false;}
+async function mpLifeRpc(name,body){
+ return await sb('rpc/pd_mp_'+name+'_v3412m',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+}
 function firstDeadline(room){
  const game=room.game;
  let deadline={at:game.turnDeadline,player:game.turn,cause:'inaction'};
@@ -705,13 +709,26 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
  const {uid}=await verifyAccount(req,true),p=await readJson(req,2048),now=Date.now();prune(now);
  const action=p?.action;let r=rooms.get(seats.get(uid));
  if(action==='stats')return json(res,200,{ok:true,stats:await privateDuelStats(uid),stage:'GAME_TEST'});
+ if(action==='lives')return json(res,200,{ok:true,lives:await mpLifeRpc('life_state',{p_uid:uid}),stage:'GAME_TEST'});
+ if(action==='life-ad-start'){
+  const state=await mpLifeRpc('life_state',{p_uid:uid});
+  if(state.lives>=5)return json(res,409,{ok:false,error:'LIVES_FULL',lives:state});
+  return json(res,200,{ok:true,receipt:makeReceipt(hash('PD-MP-TEST-AD:'+uid)),minimumViewSeconds:Math.ceil(AD_MIN/1000),simulation:true});
+ }
+ if(action==='life-ad-redeem'){
+  try{
+   const receipt=verifyReceipt(p.receipt,hash('PD-MP-TEST-AD:'+uid));
+   const lives=await mpLifeRpc('life_test_reward',{p_uid:uid,p_nonce:receipt.n});
+   return json(res,200,{ok:true,lives,simulation:true});
+  }catch(e){const code=String(e?.detail?.message||e?.message||'');return json(res,409,{ok:false,error:['AD_RECEIPT_REPLAY','AD_TOO_SHORT','BAD_AD_RECEIPT','LIVES_FULL'].includes(code)?code:'LIFE_UNAVAILABLE'});}
+ }
  if(action==='rewards')return json(res,200,{ok:true,rewards:await sb('rpc/pd_mp_reward_state_v3412l',{method:'POST',body:JSON.stringify({p_uid:uid}),signal:AbortSignal.timeout(10000)}),stage:'GAME_TEST'});
  if(action==='equip'){
   if(typeof p.id!=='string'||!/^[-a-zA-Z0-9_]{1,48}$/.test(p.id)||typeof p.on!=='boolean')return json(res,400,{ok:false,error:'BAD_REWARD'});
@@ -740,7 +757,37 @@ return async function(req,res){try{
   if(r.players.every(p=>p.left))remove(r);
   return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
  }
- if(action==='ready'){if(r.game?.result&&!r.game.recorded){queueRecord(r);void flushRecord(r.game);return fail(res,409,'RESULT_SAVING',r,uid,now);}if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);r.players[me].ready=p.ready===true;if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT))start(r,now);}
+ if(action==='ready'){
+  if(r.game?.result&&!r.game.recorded){queueRecord(r);void flushRecord(r.game);return fail(res,409,'RESULT_SAVING',r,uid,now);}
+  if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);
+  if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);
+  r.players[me].ready=p.ready===true;
+  r.lifeBlocked=null;
+  if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT)&&!r.starting){
+   // A previous terminal result must finish saving before either player can launch any new match.
+   if(r.players.some(x=>pendingFor(x.uid))){
+    r.players.forEach(x=>x.ready=false);r.lifeBlocked='RESULT_SAVING';return fail(res,409,'RESULT_SAVING',r,uid,now);
+   }
+   const prior=r.game,players=r.players.map(x=>x.uid);
+   r.starting=true;
+   try{
+    const gate=await mpLifeRpc('life_gate',{p_0:players[0],p_1:players[1]});
+    const stamp=Date.now();
+    // Re-check the room and readiness after the awaited network call.
+    if(rooms.get(r.code)!==r||r.game!==prior||!r.players.every((x,i)=>x.uid===players[i]&&seats.get(x.uid)===r.code&&!x.left&&x.ready&&stamp-x.seen<=PRESENT)){
+     if(rooms.get(r.code)===r)r.players.forEach(x=>x.ready=false);
+     return fail(res,409,'READY_CHANGED',rooms.get(seats.get(uid)),uid,stamp);
+    }
+    if(!gate?.allowed0||!gate?.allowed1){
+     r.lifeBlocked=(!gate?.allowed0&&!gate?.allowed1)?'BOTH':!gate?.allowed0?'J1':'J2';
+     r.players.forEach(x=>x.ready=false);return fail(res,409,'NO_MP_LIFE',r,uid,stamp);
+    }
+    if(r.players.some(x=>pendingFor(x.uid))){r.lifeBlocked='RESULT_SAVING';r.players.forEach(x=>x.ready=false);return fail(res,409,'RESULT_SAVING',r,uid,stamp);}
+    start(r,stamp);
+   }catch(e){r.players.forEach(x=>x.ready=false);r.lifeBlocked='LIFE_UNAVAILABLE';return fail(res,503,'LIFE_UNAVAILABLE',r,uid,Date.now());}
+   finally{r.starting=false;}
+  }
+ }
  if(['draw','place','discard'].includes(action)){
   const g=r.game;if(!g||g.result||p.gameId!==g.id||p.rev!==g.rev)return fail(res,409,'STALE_GAME',r,uid,now);
   if(g.turn!==me)return fail(res,409,'NOT_YOUR_TURN',r,uid,now);
