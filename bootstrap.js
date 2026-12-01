@@ -625,12 +625,25 @@ function cmp(a,b){
 const rooms=new Map(),seats=new Map(),attempts=new Map();
 // One immutable terminal record per game, independent of room lifetime.
 const pendingRecords=new Map();
+// Facts derive exclusively from server cards and terminal result, never browser inputs.
+function rewardFacts(g){
+ const normal=g.result&&!g.result.cause;
+ const side=i=>{
+  if(!normal)return {combos:0,royals:0,sfwin:0,quadwin:0,remontada:false,comeback:false};
+  const hands=g.cols[i].map(eval5),rows=g.result.rows,decided=rows.filter(x=>x.winner!==null),won=g.result.winner===i;
+  return {combos:hands.filter(h=>h.c>=1).length,royals:hands.filter(h=>h.c===8).length,
+  sfwin:hands.filter((h,k)=>h.c===8&&rows[k].winner===i).length,quadwin:hands.filter((h,k)=>h.c===7&&rows[k].winner===i).length,
+  remontada:won&&decided.length>=2&&decided.slice(0,2).every(x=>x.winner===1-i),
+  comeback:won&&g.result.wins[i]===3&&g.result.wins[1-i]===2&&rows[4].winner===i&&rows.slice(0,4).filter(x=>x.winner===1-i).length===2};
+ };
+ return {rematch:!!g.rematch,p0:side(0),p1:side(1)};
+}
 function queueRecord(r){
  const g=r.game;
  if(!g?.result||g.recorded)return;
  if(!pendingRecords.has(g.id)){
   const result=g.result;
-  pendingRecords.set(g.id,{g,body:{p_id:g.id,p_0:r.players[0].uid,p_1:r.players[1].uid,p_winner:result.winner,p_cause:result.cause||'normal',p_c0:result.wins[0],p_c1:result.wins[1],p_finished:new Date().toISOString()},next:0,inflight:null});
+  pendingRecords.set(g.id,{g,body:{p_id:g.id,p_0:r.players[0].uid,p_1:r.players[1].uid,p_winner:result.winner,p_cause:result.cause||'normal',p_c0:result.wins[0],p_c1:result.wins[1],p_finished:new Date().toISOString(),p_facts:rewardFacts(g)},next:0,inflight:null});
  }
 }
 async function flushRecord(g){
@@ -640,7 +653,7 @@ async function flushRecord(g){
  if(job.next>Date.now())return false;
  job.inflight=(async()=>{
   try{
-   const ok=await sb('rpc/pd_mp_record_v3412k',{method:'POST',body:JSON.stringify(job.body),signal:AbortSignal.timeout(10000)});
+   const ok=await sb('rpc/pd_mp_record_v3412l',{method:'POST',body:JSON.stringify(job.body),signal:AbortSignal.timeout(10000)});
    if(ok!==true)throw Error('DUEL_RECORD_NOT_CONFIRMED');
    g.recorded=true;pendingRecords.delete(g.id);return true;
   }catch(e){job.next=Date.now()+3000;return false;}
@@ -683,7 +696,7 @@ function start(r,now){
  const deck=SUITS.flatMap(s=>RANKS.map(r=>({r,s})));
  for(let i=deck.length-1;i>0;i--){const j=crypto.randomInt(i+1);[deck[i],deck[j]]=[deck[j],deck[i]];}
  const starter=r.game?1-r.game.starter:crypto.randomInt(2),cols=[[],[]];for(let i=0;i<5;i++){cols[starter].push([deck.shift()]);cols[1-starter].push([deck.shift()]);}
- r.game={id:crypto.randomBytes(16).toString('hex'),rev:0,turnDeadline:now+TURN_MS,deck,cols,starter,turn:starter,draw:null,counts:[0,0],discards:[null,null],result:null};r.players.forEach(p=>p.ready=false);
+ r.game={id:crypto.randomBytes(16).toString('hex'),rematch:!!r.game,rev:0,turnDeadline:now+TURN_MS,deck,cols,starter,turn:starter,draw:null,counts:[0,0],discards:[null,null],result:null};r.players.forEach(p=>p.ready=false);
 }
 function finish(g){
  const h=g.cols[0].map(eval5),a=g.cols[1].map(eval5),rows=h.map((x,i)=>({j1:x.n,j2:a[i].n,winner:cmp(x,a[i])>0?0:cmp(x,a[i])<0?1:null}));
@@ -699,6 +712,12 @@ return async function(req,res){try{
  const {uid}=await verifyAccount(req,true),p=await readJson(req,2048),now=Date.now();prune(now);
  const action=p?.action;let r=rooms.get(seats.get(uid));
  if(action==='stats')return json(res,200,{ok:true,stats:await privateDuelStats(uid),stage:'GAME_TEST'});
+ if(action==='rewards')return json(res,200,{ok:true,rewards:await sb('rpc/pd_mp_reward_state_v3412l',{method:'POST',body:JSON.stringify({p_uid:uid}),signal:AbortSignal.timeout(10000)}),stage:'GAME_TEST'});
+ if(action==='equip'){
+  if(typeof p.id!=='string'||!/^[-a-zA-Z0-9_]{1,48}$/.test(p.id)||typeof p.on!=='boolean')return json(res,400,{ok:false,error:'BAD_REWARD'});
+  const rewards=await sb('rpc/pd_mp_equip_v3412l',{method:'POST',body:JSON.stringify({p_uid:uid,p_id:p.id,p_on:p.on}),signal:AbortSignal.timeout(10000)});
+  return json(res,200,{ok:true,rewards,stage:'GAME_TEST'});
+ }
  if(!['create','join','status','ready','leave','draw','place','discard'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
  if(action==='create'||action==='join'){
   if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
