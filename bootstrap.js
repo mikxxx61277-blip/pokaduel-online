@@ -719,7 +719,7 @@ return async function(req,res){try{
  if(action==='lives')return json(res,200,{ok:true,lives:await mpLifeRpc('life_state',{p_uid:uid}),stage:'GAME_TEST'});
  if(action==='life-ad-start'){
   const state=await mpLifeRpc('life_state',{p_uid:uid});
-  if(state.lives>=5||state.testAdRemaining<=0)return json(res,409,{ok:false,error:state.lives>=5?'LIVES_FULL':'AD_LIMIT',lives:state});
+  if(state.lives>=5)return json(res,409,{ok:false,error:'LIVES_FULL',lives:state});
   return json(res,200,{ok:true,receipt:makeReceipt(hash('PD-MP-TEST-AD:'+uid)),minimumViewSeconds:Math.ceil(AD_MIN/1000),simulation:true});
  }
  if(action==='life-ad-redeem'){
@@ -727,7 +727,7 @@ return async function(req,res){try{
    const receipt=verifyReceipt(p.receipt,hash('PD-MP-TEST-AD:'+uid));
    const lives=await mpLifeRpc('life_test_reward',{p_uid:uid,p_nonce:receipt.n});
    return json(res,200,{ok:true,lives,simulation:true});
-  }catch(e){const code=String(e?.detail?.message||e?.message||'');return json(res,409,{ok:false,error:['AD_RECEIPT_REPLAY','AD_TOO_SHORT','BAD_AD_RECEIPT','AD_LIMIT','LIVES_FULL'].includes(code)?code:'LIFE_UNAVAILABLE'});}
+  }catch(e){const code=String(e?.detail?.message||e?.message||'');return json(res,409,{ok:false,error:['AD_RECEIPT_REPLAY','AD_TOO_SHORT','BAD_AD_RECEIPT','LIVES_FULL'].includes(code)?code:'LIFE_UNAVAILABLE'});}
  }
  if(action==='rewards')return json(res,200,{ok:true,rewards:await sb('rpc/pd_mp_reward_state_v3412l',{method:'POST',body:JSON.stringify({p_uid:uid}),signal:AbortSignal.timeout(10000)}),stage:'GAME_TEST'});
  if(action==='equip'){
