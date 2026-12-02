@@ -623,6 +623,33 @@ function cmp(a,b){
 
 
 const rooms=new Map(),seats=new Map(),attempts=new Map();
+const rankQueue=new Map();let rankMatching=false;
+const rankTTL=25000;
+async function rankRpc(name,body={}){return sb('rpc/pd_rank_'+name+'_v3600',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});}
+function rankRadius(q,now){return Math.min(600,100+Math.floor(Math.max(0,now-q.since)/15000)*100);}
+function rankQueueView(uid,now){const q=rankQueue.get(uid);return q?{waiting:true,checking:!!q.checking,seconds:Math.floor((now-q.since)/1000),radius:rankRadius(q,now)}:null;}
+async function rankTryMatch(uid){
+ if(rankMatching)return;
+ const q=rankQueue.get(uid);if(!q||q.checking)return;
+ rankMatching=true;
+ try{
+  const now=Date.now();if(rooms.size>=100)return;
+  const candidates=[...rankQueue.values()].filter(x=>x.uid!==uid&&!x.checking&&!seats.has(x.uid)&&!pendingFor(x.uid)&&now-x.seen<=rankTTL&&Math.abs(q.rating-x.rating)<=Math.min(rankRadius(q,now),rankRadius(x,now))).sort((a,b)=>Math.abs(a.rating-q.rating)-Math.abs(b.rating-q.rating)||a.since-b.since);
+  for(const other of candidates.slice(0,4)){
+   const gate=await rankRpc('pair',{p_0:q.uid,p_1:other.uid});
+   const stamp=Date.now();
+   if(rankQueue.get(q.uid)!==q||stamp-q.seen>rankTTL||seats.has(q.uid)||pendingFor(q.uid))return;
+   if(rankQueue.get(other.uid)!==other||stamp-other.seen>rankTTL||seats.has(other.uid)||pendingFor(other.uid))continue;
+   if(!gate?.allowed0){rankQueue.delete(q.uid);return;}
+   if(!gate?.allowed1){rankQueue.delete(other.uid);continue;}
+   if(!gate?.pairAllowed)continue;
+   let code;do{code=crypto.randomBytes(5).toString('hex').toUpperCase()}while(rooms.has(code));
+   const room={code,ranked:true,players:[q,other].map(x=>({uid:x.uid,rating:x.rating,ready:false,seen:stamp})),expires:stamp+TTL,game:null};
+   rankQueue.delete(q.uid);rankQueue.delete(other.uid);rooms.set(code,room);seats.set(q.uid,code);seats.set(other.uid,code);return;
+  }
+ }finally{rankMatching=false;}
+}
+
 // One immutable terminal record per game, independent of room lifetime.
 const pendingRecords=new Map();
 // Facts derive exclusively from server cards and terminal result, never browser inputs.
@@ -643,7 +670,7 @@ function queueRecord(r){
  if(!g?.result||g.recorded)return;
  if(!pendingRecords.has(g.id)){
   const result=g.result;
-  pendingRecords.set(g.id,{g,body:{p_id:g.id,p_0:r.players[0].uid,p_1:r.players[1].uid,p_winner:result.winner,p_cause:result.cause||'normal',p_c0:result.wins[0],p_c1:result.wins[1],p_finished:new Date().toISOString(),p_facts:rewardFacts(g)},next:0,inflight:null});
+  pendingRecords.set(g.id,{g,ranked:!!r.ranked,body:{p_id:g.id,p_0:r.players[0].uid,p_1:r.players[1].uid,p_winner:result.winner,p_cause:result.cause||'normal',p_c0:result.wins[0],p_c1:result.wins[1],p_finished:new Date().toISOString(),p_facts:rewardFacts(g)},next:0,inflight:null});
  }
 }
 async function flushRecord(g){
@@ -653,7 +680,8 @@ async function flushRecord(g){
  if(job.next>Date.now())return false;
  job.inflight=(async()=>{
   try{
-   const ok=await sb('rpc/pd_mp_record_v3412m',{method:'POST',body:JSON.stringify(job.body),signal:AbortSignal.timeout(10000)});
+   const body={...job.body};if(job.ranked)delete body.p_facts;
+   const ok=await sb(job.ranked?'rpc/pd_rank_record_v3600':'rpc/pd_mp_record_v3412m',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
    if(ok!==true)throw Error('DUEL_RECORD_NOT_CONFIRMED');
    g.recorded=true;pendingRecords.delete(g.id);return true;
   }catch(e){job.next=Date.now()+3000;return false;}
@@ -689,7 +717,7 @@ function settleTimeout(room,now){
  g.turn=null;g.draw=null;g.rev++;queueRecord(room);
 }
 function remove(r){rooms.delete(r.code);for(const p of r.players)if(seats.get(p.uid)===r.code)seats.delete(p.uid);}
-function prune(now){for(const r of rooms.values())if(r.expires<=now)remove(r);for(const [u,a] of attempts)if(a.until<=now)attempts.delete(u);}
+function prune(now){for(const r of rooms.values())if(r.expires<=now)remove(r);for(const [u,a] of attempts)if(a.until<=now)attempts.delete(u);for(const [u,q] of rankQueue)if(now-q.seen>rankTTL)rankQueue.delete(u);}
 setInterval(()=>{
  const now=Date.now();
  for(const room of rooms.values()){settleTimeout(room,now);queueRecord(room);}
@@ -709,12 +737,38 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,ranked:!!r.ranked,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),rating:r.ranked?p.rating:null,you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
  const {uid}=await verifyAccount(req,true),p=await readJson(req,2048),now=Date.now();prune(now);
  const action=p?.action;let r=rooms.get(seats.get(uid));
+ if(action==='rank-state')return json(res,200,{ok:true,rank:await rankRpc('state',{p_uid:uid}),stage:'RANK_TEST'});
+ if(action==='rank-board')return json(res,200,{ok:true,board:await rankRpc('board'),stage:'RANK_TEST'});
+ if(action==='rank-cancel'){rankQueue.delete(uid);return json(res,200,{ok:true,room:view(r,uid,now),queue:null,stage:'RANK_TEST'});}
+ if(action==='rank-search'){
+  if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
+  if(pendingFor(uid))return fail(res,409,'RESULT_SAVING',null,uid,now);
+  let q=rankQueue.get(uid);
+  if(!q){
+   if(rankQueue.size>=100)return fail(res,503,'LOBBY_FULL',null,uid,now);
+   q={uid,since:now,seen:now,checking:true,rating:1000};rankQueue.set(uid,q);
+   try{
+    const life=await mpLifeRpc('life_state',{p_uid:uid});
+    const rank=await rankRpc('state',{p_uid:uid});
+    if(rankQueue.get(uid)!==q||seats.has(uid))return json(res,200,{ok:true,room:view(rooms.get(seats.get(uid)),uid,Date.now()),queue:null,stage:'RANK_TEST'});
+    if(!life||life.lives<=0){rankQueue.delete(uid);return fail(res,409,'NO_MP_LIFE',null,uid,Date.now());}
+    if(!Number.isInteger(rank?.rating)||rank.rating<0)throw Error('RANK_UNAVAILABLE');
+    q.rating=rank.rating;q.checking=false;q.seen=Date.now();
+   }catch(e){if(rankQueue.get(uid)===q)rankQueue.delete(uid);throw e;}
+  }
+  q.seen=Date.now();await rankTryMatch(uid);r=rooms.get(seats.get(uid));
+  return json(res,200,{ok:true,room:view(r,uid,Date.now()),queue:rankQueueView(uid,Date.now()),stage:'RANK_TEST'});
+ }
+ if(action==='status'&&!r&&rankQueue.has(uid)){
+  rankQueue.get(uid).seen=now;await rankTryMatch(uid);r=rooms.get(seats.get(uid));
+  return json(res,200,{ok:true,room:view(r,uid,Date.now()),queue:rankQueueView(uid,Date.now()),stage:'RANK_TEST'});
+ }
  if(action==='stats')return json(res,200,{ok:true,stats:await privateDuelStats(uid),stage:'GAME_TEST'});
  if(action==='lives')return json(res,200,{ok:true,lives:await mpLifeRpc('life_state',{p_uid:uid}),stage:'GAME_TEST'});
  if(action==='life-ad-start'){
@@ -737,6 +791,7 @@ return async function(req,res){try{
  }
  if(!['create','join','status','ready','leave','draw','place','discard'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
  if(action==='create'||action==='join'){
+  rankQueue.delete(uid);
   if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
   let a=attempts.get(uid);if(!a){a={count:0,until:now+60000};attempts.set(uid,a);}if(++a.count>10)return fail(res,429,'TRY_LATER',null,uid,now);
   if(action==='create'){if(rooms.size>=100)return fail(res,503,'LOBBY_FULL',null,uid,now);let code;do{code=crypto.randomBytes(5).toString('hex').toUpperCase()}while(rooms.has(code));r={code,players:[{uid,ready:false,seen:now}],expires:now+TTL,game:null};rooms.set(code,r);}
@@ -758,6 +813,7 @@ return async function(req,res){try{
   return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
  }
  if(action==='ready'){
+  if(r.ranked&&r.game?.result)return fail(res,409,'RANK_NEW_SEARCH',r,uid,now);
   if(r.game?.result&&!r.game.recorded){queueRecord(r);void flushRecord(r.game);return fail(res,409,'RESULT_SAVING',r,uid,now);}
   if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);
   if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);
@@ -771,13 +827,14 @@ return async function(req,res){try{
    const prior=r.game,players=r.players.map(x=>x.uid);
    r.starting=true;
    try{
-    const gate=await mpLifeRpc('life_gate',{p_0:players[0],p_1:players[1]});
+    const gate=r.ranked?await rankRpc('pair',{p_0:players[0],p_1:players[1]}):await mpLifeRpc('life_gate',{p_0:players[0],p_1:players[1]});
     const stamp=Date.now();
     // Re-check the room and readiness after the awaited network call.
     if(rooms.get(r.code)!==r||r.game!==prior||!r.players.every((x,i)=>x.uid===players[i]&&seats.get(x.uid)===r.code&&!x.left&&x.ready&&stamp-x.seen<=PRESENT)){
      if(rooms.get(r.code)===r)r.players.forEach(x=>x.ready=false);
      return fail(res,409,'READY_CHANGED',rooms.get(seats.get(uid)),uid,stamp);
     }
+    if(r.ranked&&!gate?.pairAllowed){r.players.forEach(x=>x.ready=false);r.lifeBlocked='RANK_PAIR_LIMIT';return fail(res,409,'RANK_PAIR_LIMIT',r,uid,stamp);}
     if(!gate?.allowed0||!gate?.allowed1){
      r.lifeBlocked=(!gate?.allowed0&&!gate?.allowed1)?'BOTH':!gate?.allowed0?'J1':'J2';
      r.players.forEach(x=>x.ready=false);return fail(res,409,'NO_MP_LIFE',r,uid,stamp);
