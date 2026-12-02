@@ -276,6 +276,50 @@ function statsWouldRegress(current, next) {
   return false;
 }
 
+// V35.06: preserve dated official records and derive the historical best in UTC calendar days.
+function validDailyDate3506(d){
+ if(typeof d!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(d))return false;
+ const n=Date.parse(d+'T00:00:00Z');return Number.isFinite(n)&&new Date(n).toISOString().slice(0,10)===d;
+}
+function mergeDailyPrestige3506(previous,incoming,verifiedRows=[]){
+ const a=previous&&typeof previous==='object'?previous:{},b=incoming&&typeof incoming==='object'?incoming:{};
+ const dates=Object.create(null);
+ const valid=v=>v===true||!!(v&&typeof v==='object'&&(v.played===true||v.win===true));
+ const norm=v=>({played:true,win:v===true||v.win===true});
+ for(const [d,v] of Object.entries(a.dailyDates||{}))if(validDailyDate3506(d)&&valid(v))dates[d]={...norm(v),...(v?.verified===true?{verified:true}:{})};
+ for(const [d,v] of Object.entries(b.dailyDates||{})){
+  if(!validDailyDate3506(d)||!valid(v)||dates[d]?.verified)continue;
+  const n=norm(v);dates[d]={played:true,win:!!(dates[d]?.win||n.win)};
+ }
+ for(const row of verifiedRows){
+  const d=row?.duel_day;
+  if(validDailyDate3506(d)&&typeof row.won==='boolean')dates[d]={played:true,win:row.won,verified:true};
+ }
+ let best=0,run=0,prev=-Infinity;
+ const wins=Object.keys(dates).filter(d=>dates[d].win===true).sort();
+ for(const d of wins){const n=Date.parse(d+'T00:00:00Z');run=n-prev===86400000?run+1:1;best=Math.max(best,run);prev=n;}
+ const num=n=>Math.max(0,Number(n)||0);
+ return {dailyDates:dates,dailyBest:Math.max(num(a.dailyBest),num(b.dailyBest),best),dailyPlayed:Math.max(num(a.dailyPlayed),num(b.dailyPlayed),Object.keys(dates).length),dailyWins:Math.max(num(a.dailyWins),num(b.dailyWins),wins.length)};
+}
+async function recoverDailyPrestige3506(h,playerId){
+ const rows=[];
+ for(let offset=0;;offset+=100){
+  const page=await sb('daily_duel_results?player_id=eq.'+encodeURIComponent(playerId)+'&'+encodeURIComponent('result_json->>verified')+'=eq.true&select=duel_day,won&order=duel_day.asc&limit=100&offset='+offset,{method:'GET',signal:AbortSignal.timeout(10000)});
+  if(!Array.isArray(page))throw Error('DAILY_LEDGER_UNAVAILABLE');
+  rows.push(...page);if(page.length<100)break;
+  if(offset>=10000)throw Error('DAILY_LEDGER_TOO_LARGE');
+ }
+ const b=await load(h),ps=b.playerState||{},sync=ps.prestigeSync||{},old=sync.prestige||{};
+ const patch=mergeDailyPrestige3506(old,{},rows);
+ const next={...old,...patch};
+ if(JSON.stringify(next)!==JSON.stringify(old)){
+  b.playerState={...ps,prestigeSync:{...sync,prestige:next}};
+  if(JSON.stringify(b.playerState).length>50000)throw Error('PROFILE_STATE_TOO_LARGE');
+  await save(h,b);
+ }
+ return {stats:b,revision:accountRevision(b),verifiedDays:rows.length};
+}
+
 // Preserve only known cumulative fields; never maximize lives or current streaks.
 function preserveProfileProgress(previous, incoming) {
   const obj=v=>v && typeof v==='object' && !Array.isArray(v)?v:{};
@@ -299,6 +343,7 @@ function preserveProfileProgress(previous, incoming) {
     const prestige={...p,...q};
     for(const k of ['extremeBest','hardPlusBest','humanDistinctBest','rematchWins','winningHands','royals','comebacks','multiplayerWins','dailyPlayed','dailyWins','dailyBest','perfectNonEasy','totalWins','totalGames','chameleon','overallBest','dominationBest'])prestige[k]=max(p[k],q[k]);
     for(const k of ['uniqueBeaten','uniqueHumanWins','modesWon','difficultiesWon'])prestige[k]=union(p[k],q[k]);
+    Object.assign(prestige,mergeDailyPrestige3506(p,q));
     out.prestigeSync={...x,...y,prestige,days:union(x.days,y.days)};
   }
 
@@ -377,7 +422,7 @@ const ACCOUNT_TEST_URL='https://gakktyuxsmliblhvikej.supabase.co';
 const ACCOUNT_PUBLIC_KEY='sb_publishable_JpaCISipn-i1tR_ICuUsEg_vqCxm5V-';
 const ACCOUNT_LEASE_MS=180000;
 const accountLeases=new Map();
-const accountPaths=new Set(['/stats/load','/stats/init','/stats/save','/economy/state','/economy/consume','/economy/language','/economy/ad-start','/economy/reward','/daily-duel/result','/daily-duel/ranking']);
+const accountPaths=new Set(['/stats/load','/stats/init','/stats/save','/economy/state','/economy/consume','/economy/language','/economy/ad-start','/economy/reward','/daily-duel/result','/daily-duel/ranking','/daily-prestige']);
 function activeAccountLease(h){const l=accountLeases.get(h);if(l&&l.until>Date.now())return l;if(l)accountLeases.delete(h);return null;}
 function guardAccountWriter(req,h){const l=activeAccountLease(h);if(req.pdAccount){if(!l||l.owner!==req.pdAccount.owner)throw Error('ACCOUNT_LEASE_EXPIRED');l.until=Date.now()+ACCOUNT_LEASE_MS;}else if(l)throw Error('ACCOUNT_DEVICE_ACTIVE');}
 function requestProfileHash(req,p){return req.pdAccount?req.pdAccount.h:hash(validCode(p.syncCode));}
@@ -812,6 +857,7 @@ async function handleAccount(req,res,listener){
   if(path==='/session/open'){const request=await readJson(req,2048);const takeover=request?.takeover===true;return await lock(h,async()=>{const l=activeAccountLease(h),different=!!(l&&l.owner!==req.pdAccount.owner);if(different&&!takeover)throw Error('ACCOUNT_DEVICE_ACTIVE');const b=await load(h);accountLeases.set(h,{owner:req.pdAccount.owner,until:Date.now()+ACCOUNT_LEASE_MS,...(!different&&l?.dailyPermitDay?{dailyPermitDay:l.dailyPermitDay}:{})});return json(res,200,{ok:true,stats:b,revision:accountRevision(b),leaseSeconds:ACCOUNT_LEASE_MS/1000,transferred:different,dailyPlayerId:req.pdAccount.dailyPlayerId});});}
   if(path==='/session/close')return await lock(h,async()=>{const l=activeAccountLease(h);if(l&&l.owner!==req.pdAccount.owner)return json(res,409,{ok:false,error:'ACCOUNT_DEVICE_ACTIVE'});if(l)accountLeases.delete(h);return json(res,200,{ok:true,released:true});});
   if(path==='/stats/load'||path==='/stats/init')return await lock(h,async()=>{guardAccountWriter(req,h);const b=await load(h);return json(res,200,{ok:true,stats:b,revision:accountRevision(b)});});
+  if(path==='/daily-prestige')return await lock(h,async()=>{guardAccountWriter(req,h);const out=await recoverDailyPrestige3506(h,req.pdAccount.dailyPlayerId);return json(res,200,{ok:true,...out});});
   if(path==='/daily-duel/result')return await lock(h,async()=>{guardAccountWriter(req,h);req.pdAccount.dailyPermitDay=activeAccountLease(h)?.dailyPermitDay;req.url=path;return await listener(req,res);});
   if(path==='/daily-duel/ranking'){const request=await readJson(req,2048);const day=String(request?.day||today());if(!/^\d{4}-\d{2}-\d{2}$/.test(day))return json(res,400,{ok:false,error:'BAD_DUEL_DAY'});return await lock(h,async()=>{guardAccountWriter(req,h);req.url=path+'?day='+encodeURIComponent(day);req.method='GET';return await listener(req,res);});}
   req.url=path;
