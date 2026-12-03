@@ -692,10 +692,36 @@ async function privateDuelStats(uid){
  return await sb('rpc/pd_mp_stats_v3412k',{method:'POST',body:JSON.stringify({p_uid:uid}),signal:AbortSignal.timeout(10000)});
 }
 const TTL=20*60*1000,PRESENT=25000;
-const TURN_MS=60000;
+const TURN_MS=45000;
 function pendingFor(uid){for(const j of pendingRecords.values())if(j.body.p_0===uid||j.body.p_1===uid)return true;return false;}
 async function mpLifeRpc(name,body){
  return await sb('rpc/pd_mp_'+name+'_v3412m',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+}
+// V37.00.7 — quick messages, authorized by the server, no gameplay revision or clock mutation.
+const CHAT_GOALS_37007=[0,0,0,0,0,10,25,50,100,250];
+function chatProgress37007(privateStats,rankedStats){
+ const count=(d,k)=>{if(!Number.isSafeInteger(d?.[k])||d[k]<0)throw Error('CHAT_STATS_UNAVAILABLE');return d[k];};
+ const played=count(privateStats,'played')+count(rankedStats,'played');
+ const wins=count(privateStats,'wins')+count(rankedStats,'wins');
+ return {played,wins,allowed:CHAT_GOALS_37007.map((goal,i)=>i<5||(i===5?played:wins)>=goal)};
+}
+function chatStorage37007(g){return g.chat37007||=( {last:[null,null],seq:0,progress:[null,null],pending:[null,null]} );}
+async function chatProgressFor37007(g,me,uid){
+ const c=chatStorage37007(g);
+ if(c.progress[me])return c.progress[me];
+ if(!c.pending[me])c.pending[me]=Promise.all([privateDuelStats(uid),rankRpc('state',{p_uid:uid})]).then(([a,b])=>{const x=chatProgress37007(a,b);c.progress[me]=x;return x;}).finally(()=>{c.pending[me]=null;});
+ return c.pending[me];
+}
+function chatIncoming37007(g,me,now){
+ const x=g?.chat37007?.last[1-me];
+ return x&&now-x.at<=10000?{id:x.id,message:x.message,at:x.at}:null;
+}
+function chatSend37007(g,me,message,now){
+ const c=chatStorage37007(g);
+ if(!Number.isInteger(message)||message<0||message>=CHAT_GOALS_37007.length)return {error:'CHAT_BAD_MESSAGE'};
+ if(message>=5&&!c.progress[me]?.allowed[message])return {error:'CHAT_LOCKED'};
+ if(c.last[me]&&now-c.last[me].at<5000)return {error:'CHAT_COOLDOWN'};
+ const item={id:++c.seq,message,at:now};c.last[me]=item;return {item};
 }
 function firstDeadline(room){
  const game=room.game;
@@ -713,7 +739,7 @@ function settleTimeout(room,now){
  const deadline=firstDeadline(room);
  if(now<deadline.at)return;
  const winner=1-deadline.player;
- g.result={kind:'timeout',cause:deadline.cause,winner,reason:deadline.cause==='disconnect'?'Déconnexion de 60 secondes':'Temps de réflexion écoulé',rows:[],wins:[0,0],discards:g.discards};
+ g.result={kind:'timeout',cause:deadline.cause,winner,reason:deadline.cause==='disconnect'?'Déconnexion de 45 secondes':'Temps de réflexion écoulé',rows:[],wins:[0,0],discards:g.discards};
  g.turn=null;g.draw=null;g.rev++;queueRecord(room);
 }
 function remove(r){rooms.delete(r.code);for(const p of r.players)if(seats.get(p.uid)===r.code)seats.delete(p.uid);}
@@ -737,7 +763,7 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,ranked:!!r.ranked,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),rating:r.ranked?p.rating:null,you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),game:g?{id:g.id,rev:g.rev,starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,ranked:!!r.ranked,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),rating:r.ranked?p.rating:null,you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),chatVersion:1,game:g?{id:g.id,rev:g.rev,chatIncoming:chatIncoming37007(g,me,now),starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
@@ -788,6 +814,24 @@ return async function(req,res){try{
   if(typeof p.id!=='string'||!/^[-a-zA-Z0-9_]{1,48}$/.test(p.id)||typeof p.on!=='boolean')return json(res,400,{ok:false,error:'BAD_REWARD'});
   const rewards=await sb('rpc/pd_mp_equip_v3412l',{method:'POST',body:JSON.stringify({p_uid:uid,p_id:p.id,p_on:p.on}),signal:AbortSignal.timeout(10000)});
   return json(res,200,{ok:true,rewards,stage:'GAME_TEST'});
+ }
+ // Separate chat endpoint operations: they must never update seat.seen, turnDeadline or rev.
+ if(action==='chat-state'||action==='chat-send'){
+  if(!r)return json(res,409,{ok:false,error:'CHAT_NO_GAME'});
+  const me=r.players.findIndex(x=>x.uid===uid&&!x.left),g=r.game;
+  if(me<0||!g||g.id!==p.gameId||g.result||r.players[1-me]?.left)return json(res,409,{ok:false,error:'CHAT_NO_GAME'});
+  settleTimeout(r,Date.now());
+  if(g.result)return json(res,409,{ok:false,error:'CHAT_NO_GAME'});
+  if(action==='chat-state'){
+   try{
+    const progress=await chatProgressFor37007(g,me,uid);
+    if(rooms.get(r.code)!==r||r.game!==g||g.result||r.players[me].left)return json(res,409,{ok:false,error:'CHAT_NO_GAME'});
+    return json(res,200,{ok:true,gameId:g.id,progress});
+   }catch(e){return json(res,503,{ok:false,error:'CHAT_STATS_UNAVAILABLE'});}
+  }
+  const sent=chatSend37007(g,me,p.message,Date.now());
+  if(sent.error)return json(res,409,{ok:false,error:sent.error});
+  return json(res,200,{ok:true,gameId:g.id,message:sent.item});
  }
  if(!['create','join','status','ready','leave','draw','place','discard'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
  if(action==='create'||action==='join'){
@@ -878,5 +922,5 @@ async function handleAccount(req,res,listener){
 }
 
 const original=http.createServer.bind(http);
-http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
+http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,accountChatV37007:SUPABASE_URL===ACCOUNT_TEST_URL,multiplayerTurnSeconds:45,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
 require('./server.js');
