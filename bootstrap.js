@@ -680,8 +680,8 @@ async function flushRecord(g){
  if(job.next>Date.now())return false;
  job.inflight=(async()=>{
   try{
-   const body={...job.body};if(job.ranked)delete body.p_facts;
-   const ok=await sb(job.ranked?'rpc/pd_rank_record_v3600':'rpc/pd_mp_record_v3412m',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+   const body={...job.body};const rankedUnified=job.ranked&&SUPABASE_URL===ACCOUNT_TEST_URL;if(job.ranked&&!rankedUnified)delete body.p_facts;
+   const ok=await sb(job.ranked?(rankedUnified?'rpc/pd_rank_record_v3720':'rpc/pd_rank_record_v3600'):'rpc/pd_mp_record_v3412m',{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
    if(ok!==true)throw Error('DUEL_RECORD_NOT_CONFIRMED');
    g.recorded=true;pendingRecords.delete(g.id);return true;
   }catch(e){job.next=Date.now()+3000;return false;}
