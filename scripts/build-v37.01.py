@@ -26,7 +26,9 @@ marker=" add('h3','Scénarios automatiques indépendants');"
 once(marker," if(window.PD3701)window.PD3701.render(adDialog3700,mpLanguage37008());\n"+marker)
 script=(ROOT/'client'/'monetization-v3701.js').read_text(encoding='utf-8')
 assert '</script' not in script.lower()
-once('<head><meta charset="utf-8">','<head><meta charset="utf-8"><script>'+script+'</script>')
+outer='<!doctype html>\n<html lang="fr" data-pokaduel-build="37.01"><head><meta charset="utf-8">'
+assert html.startswith(outer)
+once(outer,outer+'<script>'+script+'</script>')
 out=ROOT/'dist'/'POKADUEL_V37_01_TEST.html'
 out.parent.mkdir(exist_ok=True)
 data=html.encode('utf-8')
