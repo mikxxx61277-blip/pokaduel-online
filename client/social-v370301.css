@@ -1,0 +1,19 @@
+#pdSocial370301{box-sizing:border-box;width:min(94vw,680px);max-width:94vw;max-height:92dvh;margin:auto;padding:0;border:1px solid #536171;border-radius:14px;background:#111d28;color:#eaf2f8;overflow:auto;overscroll-behavior:contain;font-size:clamp(12px,2.4vw,16px)}
+#pdSocial370301::backdrop{background:#0009}
+#pdSocial370301 .pdSocialHead{position:sticky;top:0;z-index:2;background:#111d28;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-bottom:1px solid #536171}
+#pdSocial370301 .pdSocialHead h2{margin:0;color:#e5c779;font-size:clamp(16px,3vw,23px)}
+#pdSocial370301 .pdSocialBody{padding:10px 12px 16px;min-width:0}
+#pdSocial370301 p{margin:5px 0;overflow-wrap:anywhere;line-height:1.35}
+#pdSocial370301 h3{margin:12px 0 5px;color:#e5c779;font-size:1.05em;overflow-wrap:anywhere}
+#pdSocial370301 button{width:auto;max-width:100%;margin:0;min-height:36px;padding:7px 10px;font-size:inherit;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation;flex:0 1 auto}
+#pdSocial370301 .pdSocialTop,#pdSocial370301 .pdSocialSearch{display:flex;flex-wrap:wrap;align-items:end;gap:8px}
+#pdSocial370301 .pdSocialTop p,#pdSocial370301 .pdSocialSearch label{flex:1 1 190px;min-width:0}
+#pdSocial370301 input{box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:3px 0 0;padding:8px;font-size:16px}
+#pdSocial370301 .pdSocialRow{border:1px solid #405463;border-radius:8px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px;margin:5px 0;min-width:0}
+#pdSocial370301 .pdSocialRow>div:first-child{flex:1 1 120px;min-width:0}
+#pdSocial370301 .pdSocialName{display:block;overflow-wrap:anywhere}
+#pdSocial370301 small{display:block;color:#a8c1d2;overflow-wrap:anywhere}
+#pdSocial370301 .pdSocialActions{display:flex;flex-wrap:wrap;gap:5px;max-width:100%;min-width:0}
+#pdSocial370301 .pdSocialStatus{color:#f1d48b;min-height:1em}
+#pdSocial370301 .pdSocialNote{color:#b4c9d8;font-size:.9em}
+@media(max-height:360px){#pdSocial370301{max-height:96dvh}#pdSocial370301 .pdSocialHead{padding:5px 9px}#pdSocial370301 .pdSocialBody{padding:6px 9px 10px}}
