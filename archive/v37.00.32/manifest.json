@@ -1,0 +1,102 @@
+{
+  "version": "V37.00.32 TEST",
+  "archive_date": "2026-12-05",
+  "filename": "POKADUEL_V37_00_32_TEST.html",
+  "bytes": 12014912,
+  "sha256": "43ce2523a8271aa6985ee567bf872c8f873bc6f04378d3e1ccf62d033bf0b42e",
+  "git_blob_sha1": "5abdce1fd4883c712e9839ede79735d8230c74fe",
+  "server_commit": "adef898838a05da45e1d11689b7b7bce10586d1c",
+  "parent_archive": "79d3853a7dadf773c9750f61a04d63511d002c39",
+  "parts": [
+    {
+      "path": "html-parts/part-00.txt",
+      "bytes": 497214,
+      "git_blob_sha1": "aefa474cf05194674869a5a2d85e2d8e3232fe64"
+    },
+    {
+      "path": "html-parts/part-01.txt",
+      "bytes": 370870,
+      "git_blob_sha1": "61ea6998175f28948d8a3392693bcf6508bce34a"
+    },
+    {
+      "path": "html-parts/part-02.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "071872cafabbdbe3fb52eaba809a295d607a8d89"
+    },
+    {
+      "path": "html-parts/part-03.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "2e4f6a9f13097a25eb1a0442cff3ca84368f79be"
+    },
+    {
+      "path": "html-parts/part-04.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "92db420ecff5cec427c24538e77efaf512b22aac"
+    },
+    {
+      "path": "html-parts/part-05.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "07236425e4ca9c1d40027a7ed69ca8682763287d"
+    },
+    {
+      "path": "html-parts/part-06.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "d0701d32a24411b79f787048883f6c550bc17344"
+    },
+    {
+      "path": "html-parts/part-07.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "1ca9ec815d34a432797d1f4fae1d42de5d635e60"
+    },
+    {
+      "path": "html-parts/part-08.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "56804a61d7b2ade96c204be5757e3eaecb018c67"
+    },
+    {
+      "path": "html-parts/part-09.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "0326fcd7eb68feaf8485201bc5516df059e076cb"
+    },
+    {
+      "path": "html-parts/part-10.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "381172170a2e96e9943ceafd80127afe72c5eccc"
+    },
+    {
+      "path": "html-parts/part-11.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "8df41ad6664a88e134f8992d2e775a1e56df4e68"
+    },
+    {
+      "path": "html-parts/part-12.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "ea37bccd3e02197039ad581ab5e87665592bf3b6"
+    },
+    {
+      "path": "html-parts/part-13.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "5b5a3d74e73f88f1469cac9e1cd04ce828841861"
+    },
+    {
+      "path": "html-parts/part-14.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "8b5cb9cee7431064e0538f232e6f8fe895dfced1"
+    },
+    {
+      "path": "html-parts/part-15.txt",
+      "bytes": 750000,
+      "git_blob_sha1": "a0a9a1fcfb5db411ae75c2beb9cb247f96fc9665"
+    },
+    {
+      "path": "html-parts/part-16.txt",
+      "bytes": 646828,
+      "git_blob_sha1": "31364cc51d9157ccfd4763088cf58884e28ad74b"
+    }
+  ],
+  "validation": {
+    "user_passed": 9,
+    "user_not_tested": 2,
+    "scope": "Honor; privé et classé; pas de test réel du refus de doublon et de ses traductions"
+  }
+}

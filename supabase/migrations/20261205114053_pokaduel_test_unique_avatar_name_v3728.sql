@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX pd_avatar_name_unique_v3728 ON public.player_stats_profiles ((NULLIF(normalize(btrim(regexp_replace(baseline_json #>> '{playerState,rewardCollectionV3412G,avatarName}', '[[:space:]]+', ' ', 'g')), NFC), '') COLLATE "C"));
