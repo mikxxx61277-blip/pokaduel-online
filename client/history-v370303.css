@@ -1,0 +1,15 @@
+#pdSocial370301 .pdHistory370303{border:1px solid #5d8caf;background:#10293b;padding:9px;border-radius:10px;display:grid;gap:7px;min-width:0;margin:8px 0;color:#eaf2f8}
+#pdSocial370301 .pdHistory370303 *{box-sizing:border-box;min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+#pdSocial370301 .pdHistory370303 .pdHistoryToggle{background:#145274;color:#f5fbff;border:1px solid #8bd1f4;font-weight:800;width:100%;min-height:42px;font-size:clamp(13px,2.4vw,17px)}
+#pdSocial370301 .pdHistoryControls,#pdSocial370301 .pdHistoryStats{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+#pdSocial370301 .pdHistoryControls button{flex:1 1 auto;padding:7px 10px;min-height:36px;border:1px solid #6c8499;border-radius:7px;background:#233b50;color:#f1f7fc;line-height:1.2;font-size:clamp(12px,2vw,15px)}
+#pdSocial370301 .pdHistoryControls button[aria-pressed=true]{background:#176449;border-color:#85e6ab;color:#fff;font-weight:800}
+#pdSocial370301 .pdHistoryControls button:disabled{opacity:.52;cursor:default}
+#pdSocial370301 .pdHistoryRow{background:#162332;border:1px solid #536e88;border-radius:8px;padding:8px;display:grid;gap:5px;text-align:left}
+#pdSocial370301 .pdHistoryRow strong{color:#f5e4ad;font-size:clamp(13px,2.3vw,17px)}
+#pdSocial370301 .pdHistoryStats{justify-content:space-between;font-variant-numeric:tabular-nums}
+#pdSocial370301 .pdHistoryWin{color:#82e6aa!important;font-weight:700}
+#pdSocial370301 .pdHistoryLoss{color:#ff9da7!important;font-weight:700}
+#pdSocial370301 .pdHistoryNotice,#pdSocial370301 .pdHistoryRelation{color:#c3d9e8;margin:0;font-size:clamp(11px,1.8vw,14px)}
+#pdSocial370301 .pdHistoryRow small{display:block;color:#c3d9e8}
+#pdSocial370301 .pdHistory370303 h3{margin:0;color:#e5c779}
