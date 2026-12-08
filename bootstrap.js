@@ -838,9 +838,41 @@ return async function(req,res){try{
   rankQueue.delete(uid);
   if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
   let a=attempts.get(uid);if(!a){a={count:0,until:now+60000};attempts.set(uid,a);}if(++a.count>10)return fail(res,429,'TRY_LATER',null,uid,now);
-  if(action==='create'){if(rooms.size>=100)return fail(res,503,'LOBBY_FULL',null,uid,now);let code;do{code=crypto.randomBytes(5).toString('hex').toUpperCase()}while(rooms.has(code));r={code,players:[{uid,ready:false,seen:now}],expires:now+TTL,game:null};rooms.set(code,r);}
-  else{const code=String(p.code||'').trim().toUpperCase();if(!/^[A-F0-9]{10}$/.test(code))return fail(res,400,'BAD_ROOM_CODE',null,uid,now);r=rooms.get(code);if(!r||r.players.length!==1||r.game||r.aborted)return fail(res,404,'ROOM_UNAVAILABLE',null,uid,now);r.players.push({uid,ready:false,seen:now});}
-  seats.set(uid,r.code);
+  if(action==='create'){
+   if(rooms.size>=100)return fail(res,503,'LOBBY_FULL',null,uid,now);
+   const tagged=p.inviteId!==undefined||p.inviteDevice!==undefined;
+   if(tagged&&(!isInviteId3703061(p.inviteId)||!isInviteDevice3703061(p.inviteDevice)))return fail(res,400,'ROOM_UNAVAILABLE',null,uid,now);
+   let code;do{code=crypto.randomBytes(5).toString('hex').toUpperCase()}while(rooms.has(code));
+   r={code,players:[{uid,ready:false,seen:now}],expires:now+TTL,game:null};
+   if(tagged)r.invite3703061={id:p.inviteId,receiver:null,binding:true};
+   rooms.set(code,r);seats.set(uid,code);
+   if(tagged){
+    try{
+     const d=await inviteRoom3703061('bind',uid,p,code);
+     if(!d?.ok||!isInviteId3703061(d.receiver)||rooms.get(code)!==r||seats.get(uid)!==code)throw Error('INVITE_UNAVAILABLE');
+     r.invite3703061.receiver=d.receiver;r.invite3703061.binding=false;
+    }catch(_){if(rooms.get(code)===r)remove(r);return fail(res,409,'ROOM_UNAVAILABLE',null,uid,Date.now());}
+   }
+  }else{
+   const code=String(p.code||'').trim().toUpperCase();
+   if(!/^[A-F0-9]{10}$/.test(code))return fail(res,400,'BAD_ROOM_CODE',null,uid,now);
+   r=rooms.get(code);
+   if(!r||r.players.length!==1||r.game||r.aborted)return fail(res,404,'ROOM_UNAVAILABLE',null,uid,now);
+   const tag=r.invite3703061;
+   if(tag){
+    if(tag.binding||tag.joining||tag.receiver!==uid||p.inviteId!==tag.id||!isInviteDevice3703061(p.inviteDevice))return fail(res,404,'ROOM_UNAVAILABLE',null,uid,now);
+    tag.joining=true;
+    try{
+     const d=await inviteRoom3703061('join',uid,p,code);
+     if(!d?.ok||d.sender!==r.players[0]?.uid||rooms.get(code)!==r||r.players.length!==1||r.game||r.aborted||seats.has(uid))return fail(res,409,'ROOM_UNAVAILABLE',null,uid,Date.now());
+     r.players.push({uid,ready:false,seen:Date.now()});seats.set(uid,code);
+    }catch(_){return fail(res,409,'ROOM_UNAVAILABLE',null,uid,Date.now());}
+    finally{tag.joining=false;}
+   }else{
+    if(p.inviteId!==undefined||p.inviteDevice!==undefined)return fail(res,404,'ROOM_UNAVAILABLE',null,uid,now);
+    r.players.push({uid,ready:false,seen:now});seats.set(uid,code);
+   }
+  }
  }
  if(!r)return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});
  const me=r.players.findIndex(x=>x.uid===uid);if(me<0)return fail(res,403,'NOT_MEMBER',null,uid,now);
@@ -903,10 +935,26 @@ return async function(req,res){try{
 }catch(e){const m=String(e?.message||e);return json(res,m==='ACCOUNT_AUTH_REQUIRED'?401:m==='ACCOUNT_TEST_ONLY'?403:503,{ok:false,error:m.startsWith('ACCOUNT_')?m:'LOBBY_UNAVAILABLE'});}};
 })();
 
+function isInviteId3703061(v){return typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);}
+function isInviteDevice3703061(v){return typeof v==='string'&&/^[0-9a-f]{32}$/.test(v);}
+async function inviteRoom3703061(action,uid,p,code){
+ return sb('rpc/pd_invite_room_v3703061',{method:'POST',body:JSON.stringify({p_action:action,p_actor:uid,p_invite:p.inviteId,p_device:p.inviteDevice,p_code:code}),signal:AbortSignal.timeout(10000)});
+}
+async function createSolo3703061(req,res){
+ try{
+  const {uid}=await verifyAccount(req,true),p=await readJson(req,2048);
+  if(p?.confirm!=='CREATE_NEW_SOLO'||! /^(fr|en|de|es|it|pt)$/.test(p.language))return json(res,400,{ok:false,error:'BAD_CONFIRMATION'});
+  const baseline=freshSharedStats();baseline.playerState={};baseline.playerState.serverEconomy=fresh(p.language);
+  const d=await sb('rpc/pd_create_solo_v3703061',{method:'POST',body:JSON.stringify({p_actor:uid,p_hash:crypto.randomBytes(32).toString('hex'),p_baseline:baseline}),signal:AbortSignal.timeout(10000)});
+  if(!d?.ok)return json(res,409,{ok:false,error:d?.error||'ACCOUNT_SERVICE_UNAVAILABLE'});
+  return json(res,200,{ok:true,created:d.created===true});
+ }catch(e){const m=String(e?.message||e);return json(res,status(m),{ok:false,error:m.startsWith('ACCOUNT_')?m:'ACCOUNT_SERVICE_UNAVAILABLE'});}
+}
 async function handleAccount(req,res,listener){
  const path=req.url.slice('/account'.length);
  if(path==='/lobby')return handleAlphaLobby(req,res);
  if(path==='/lobby-game')return betaLobby(req,res);
+ if(path==='/solo-create')return createSolo3703061(req,res);
  if(!accountPaths.has(path)&&!['/session/open','/session/close'].includes(path))return json(res,404,{ok:false,error:'ACCOUNT_ROUTE_DISABLED'});
  try{
   req.pdAccount=await verifyAccount(req);const h=req.pdAccount.h;req.pdAccount.dailyPlayerId='ACCT-'+hash('POKADUEL-DAILY-ACCOUNT-V1:'+h).slice(0,32);
@@ -922,5 +970,5 @@ async function handleAccount(req,res,listener){
 }
 
 const original=http.createServer.bind(http);
-http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,accountChatV37007:SUPABASE_URL===ACCOUNT_TEST_URL,multiplayerTurnSeconds:45,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
+http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,accountChatV37007:SUPABASE_URL===ACCOUNT_TEST_URL,accountSecurityV3703061:SUPABASE_URL===ACCOUNT_TEST_URL,multiplayerTurnSeconds:45,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
 require('./server.js');
