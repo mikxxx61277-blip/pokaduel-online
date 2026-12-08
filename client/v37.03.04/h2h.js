@@ -1,0 +1,25 @@
+ const H2H370304={
+ fr:['FACE-À-FACE','Taux de victoire','10 derniers duels (récent → ancien)','Série actuelle','Record de victoires consécutives','Colonnes gagnées','Colonnes perdues','Victoires parfaites 5–0','Abandons : victoires / défaites','Forfaits : victoires / défaites','Elo gagné','Elo perdu','Bilan Elo','Duels avec score de colonnes','Vous','Adversaire','Aucune donnée','V','D','Les forfaits et abandons sont exclus des scores de colonnes. Elo : uniquement les duels classés.','Résultats inconnus','Face-à-face et duels','Duels avec Elo'],
+ en:['HEAD-TO-HEAD','Win rate','Last 10 duels (newest → oldest)','Current streak','Longest winning streak','Columns won','Columns lost','Perfect 5–0 wins','Withdrawals: wins / losses','Forfeits: wins / losses','Elo gained','Elo lost','Net Elo','Duels with column scores','You','Opponent','No data','W','L','Forfeits and withdrawals are excluded from column scores. Elo: ranked duels only.','Unknown results','Head-to-head and duels','Duels with Elo'],
+ de:['DIREKTER VERGLEICH','Siegquote','Letzte 10 Duelle (neu → alt)','Aktuelle Serie','Längste Siegesserie','Gewonnene Spalten','Verlorene Spalten','Perfekte 5–0-Siege','Aufgaben: Siege / Niederlagen','Spielabbrüche: Siege / Niederlagen','Elo gewonnen','Elo verloren','Elo-Bilanz','Duelle mit Spaltenergebnis','Du','Gegner','Keine Daten','S','N','Aufgaben und Spielabbrüche zählen nicht zu den Spaltenergebnissen. Elo: nur Ranglistenduelle.','Unbekannte Ergebnisse','Direkter Vergleich und Duelle','Duelle mit Elo'],
+ es:['CARA A CARA','Porcentaje de victorias','Últimos 10 duelos (reciente → antiguo)','Racha actual','Mayor racha de victorias','Columnas ganadas','Columnas perdidas','Victorias perfectas 5–0','Abandonos: victorias / derrotas','Incomparecencias: victorias / derrotas','Elo ganado','Elo perdido','Balance Elo','Duelos con resultado de columnas','Tú','Rival','Sin datos','V','D','Los abandonos y las incomparecencias no cuentan en las columnas. Elo: solo duelos clasificados.','Resultados desconocidos','Cara a cara y duelos','Duelos con Elo'],
+ it:['TESTA A TESTA','Percentuale di vittorie','Ultimi 10 duelli (recente → meno recente)','Serie attuale','Serie di vittorie più lunga','Colonne vinte','Colonne perse','Vittorie perfette 5–0','Abbandoni: vittorie / sconfitte','Forfait: vittorie / sconfitte','Elo guadagnato','Elo perso','Saldo Elo','Duelli con punteggio colonne','Tu','Avversario','Nessun dato','V','S','Forfait e abbandoni non contano nei punteggi delle colonne. Elo: solo duelli classificati.','Risultati sconosciuti','Testa a testa e duelli','Duelli con Elo'],
+ pt:['FRENTE A FRENTE','Percentagem de vitórias','Últimos 10 duelos (recente → antigo)','Série atual','Maior série de vitórias','Colunas ganhas','Colunas perdidas','Vitórias perfeitas 5–0','Abandonos: vitórias / derrotas','Desistências: vitórias / derrotas','Elo ganho','Elo perdido','Saldo Elo','Duelos com resultado de colunas','Tu','Adversário','Sem dados','V','D','Desistências e abandonos não contam nas colunas. Elo: apenas duelos classificados.','Resultados desconhecidos','Frente a frente e duelos','Duelos com Elo']};
+ const ht=i=>(H2H370304[ctx.lang()]||H2H370304.fr)[i];
+ function renderH2H370304(host,s){
+  const panel=add(host,'article',null,'pdH2H370304');add(panel,'h3',ht(0));
+  if(!s||!s.total){add(panel,'p',ht(16));return;}
+  const num=v=>v==null?'—':new Intl.NumberFormat(ctx.lang()).format(v);
+  const signed=v=>v==null?'—':(v>0?'+':'')+num(v);
+  const known=s.wins+s.losses, pct=known?s.wins/known:0;
+  const top=add(panel,'div',null,'pdH2HTop');
+  for(const [label,value,cls] of [[ht(14),s.wins,'pdHistoryWin'],[ht(15),s.losses,'pdHistoryLoss']]){const side=add(top,'div',null,'pdH2HSide');add(side,'span',label);add(side,'strong',num(value),cls);add(side,'small',tr(11));}
+  add(panel,'p',tr(10)+' : '+num(s.total)+' · '+ht(1)+' : '+(known?new Intl.NumberFormat(ctx.lang(),{style:'percent',maximumFractionDigits:1}).format(pct):'—'));
+  if(known){const bar=add(panel,'div',null,'pdH2HBar');bar.setAttribute('aria-label',ht(1)+' '+Math.round(pct*100)+'%');const win=add(bar,'span',null,'pdH2HBarWin');win.style.width=(pct*100)+'%';}
+  if(s.unknown)add(panel,'small',ht(20)+' : '+num(s.unknown));
+  add(panel,'strong',ht(2));const recent=add(panel,'div',null,'pdH2HRecent');for(const r of s.recent||[]){const tile=add(recent,'span',r==='W'?ht(17):r==='L'?ht(18):'?',r==='W'?'pdH2HWin':r==='L'?'pdH2HLoss':'pdH2HUnknown');tile.setAttribute('aria-label',tr(r==='W'?17:r==='L'?18:19));}
+  const metrics=add(panel,'div',null,'pdH2HMetrics');const streak=s.current_length?num(s.current_length)+' × '+tr(s.current_result==='W'?17:18):'—';
+  const rows=[[3,streak],[4,num(s.best_win)],[5,num(s.columns_won)],[6,num(s.columns_lost)],[7,num(s.perfect)],[13,num(s.scored)],[8,num(s.abandon_won)+' / '+num(s.abandon_lost)],[9,num(s.forfeit_won)+' / '+num(s.forfeit_lost)],[10,signed(s.elo_gain)],[11,signed(s.elo_loss)],[12,signed(s.elo_net)],[22,num(s.elo_count)]];
+  for(const [i,v] of rows){const row=add(metrics,'div',null,'pdH2HMetric');add(row,'span',ht(i));add(row,'strong',v);}
+  add(panel,'small',ht(19),'pdHistoryNotice');
+ }

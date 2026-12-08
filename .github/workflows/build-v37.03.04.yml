@@ -1,0 +1,22 @@
+name: Build V37.03.04 TEST client
+on:
+  push:
+    branches:
+      - develop/v37.03.04
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 archive/v37.03.03.3/restore.py
+      - run: python3 client/v37.03.04/build.py dist/POKADUEL_V37_03_03_3_TEST.html dist/POKADUEL_V37_03_04_TEST.html
+      - run: echo 'ad0289459a79cab3c9fda5c6a1c26be751c29f695835b6c464480ca252ee7bc2  dist/POKADUEL_V37_03_04_TEST.html' | sha256sum -c
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POKADUEL_V37_03_04_TEST
+          path: dist/POKADUEL_V37_03_04_TEST.html
+          if-no-files-found: error
+          retention-days: 30

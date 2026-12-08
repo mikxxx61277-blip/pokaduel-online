@@ -1,0 +1,12 @@
+#pdSocial370301 .pdH2H370304{display:grid;gap:8px;padding:10px;border:1px solid #c8a55a;background:#162332;border-radius:10px;min-width:0;font-variant-numeric:tabular-nums}
+#pdSocial370301 .pdH2HTop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#pdSocial370301 .pdH2HSide{display:grid;gap:3px;text-align:center;padding:8px;background:#10202c;border-radius:8px}
+#pdSocial370301 .pdH2HSide strong{font-size:clamp(20px,4vw,36px)}
+#pdSocial370301 .pdH2HBar{height:12px;border-radius:6px;overflow:hidden;background:#a73548}
+#pdSocial370301 .pdH2HBarWin{height:100%;display:block;background:#247e51}
+#pdSocial370301 .pdH2HRecent{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px}
+#pdSocial370301 .pdH2HRecent span{padding:5px 0;text-align:center;border-radius:4px;font-weight:800;color:#fff}
+#pdSocial370301 .pdH2HWin{background:#247e51}#pdSocial370301 .pdH2HLoss{background:#a73548}#pdSocial370301 .pdH2HUnknown{background:#57616d}
+#pdSocial370301 .pdH2HMetrics{display:grid;gap:4px}
+#pdSocial370301 .pdH2HMetric{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,auto);gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid #36495a}
+#pdSocial370301 .pdH2HMetric strong{text-align:right;color:#e5c779}
