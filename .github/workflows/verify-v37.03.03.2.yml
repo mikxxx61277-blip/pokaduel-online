@@ -1,0 +1,21 @@
+name: Verify V37.03.03.2 stable restoration
+on:
+  push:
+    branches:
+      - stable/v37.03.03.2
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 archive/v37.03.03.2/restore.py
+      - run: sha256sum dist/POKADUEL_V37_03_03_2_TEST.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POKADUEL_V37_03_03_2_TEST
+          path: dist/POKADUEL_V37_03_03_2_TEST.html
+          if-no-files-found: error
+          retention-days: 30
