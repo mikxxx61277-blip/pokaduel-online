@@ -1,0 +1,40 @@
+name: V37.03.06.1 staged security candidate
+on:
+  push:
+    branches:
+      - develop/v37.03.06.1-security
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: local_fixture_password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check bootstrap.js && node tests/v3703061-server.cjs
+      - name: Disposable PostgreSQL migration test (no hosted data)
+        env:
+          PGPASSWORD: local_fixture_password
+        run: |
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/v3703061-fixture.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f sql/v37.03.01-social-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f sql/v37.03.01.2-social-multiplayer-only-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f sql/v37.03.02-presence-invitations-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f sql/v37.03.05-identity-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f sql/staged/v37.03.06.1-invite-solo-test.sql
+          psql -h localhost -U postgres -v ON_ERROR_STOP=1 -f tests/v3703061-security.sql
+      - run: python3 archive/v37.03.03.3/restore.py
+      - run: python3 client/v37.03.04/build.py dist/POKADUEL_V37_03_03_3_TEST.html dist/POKADUEL_V37_03_04_TEST.html
+      - run: python3 client/v37.03.05/build.py dist/POKADUEL_V37_03_04_TEST.html dist/POKADUEL_V37_03_05_TEST.html
+      - run: python3 client/v37.03.06/build.py dist/POKADUEL_V37_03_05_TEST.html dist/POKADUEL_V37_03_06_TEST.html
+      - run: python3 client/v37.03.06.1/build.py dist/POKADUEL_V37_03_06_TEST.html dist/POKADUEL_V37_03_06_1_CANDIDAT_NON_ACTIVE.html
+      - run: echo 'b4d9fe6b12eac6c10b153dd701a57356eac6928640e8b8bb5052c40ce2b98ff5  dist/POKADUEL_V37_03_06_1_CANDIDAT_NON_ACTIVE.html' | sha256sum -c
