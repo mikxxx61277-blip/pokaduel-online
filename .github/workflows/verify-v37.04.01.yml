@@ -23,22 +23,21 @@ jobs:
           python3 client/v37.03.07.3/build.py dist/POKADUEL_V37_03_07_2_TEST.html dist/POKADUEL_V37_03_07_3_TEST.html
           python3 client/v37.03.07.4/build.py dist/POKADUEL_V37_03_07_3_TEST.html dist/POKADUEL_V37_03_07_4_TEST.html
           echo 'c73e8bb2b7944102b5c671c89b4c5555f7777e431edcbc96b05f1656e6807717  dist/POKADUEL_V37_03_07_4_TEST.html' | sha256sum -c
-      - name: Locate interface anchors (no live data)
+      - name: Build corrective TEST client
+        run: python3 client/v37.04.01/build.py dist/POKADUEL_V37_03_07_4_TEST.html dist/POKADUEL_V37_04_01_TEST.html
+      - name: Install isolated browser test
         run: |
-          python3 - <<'PY'
-          import base64,re
-          from pathlib import Path
-          raw=Path('dist/POKADUEL_V37_03_07_4_TEST.html').read_text()
-          m=re.search(r'<script id="pd3408-game-source" type="application/octet-stream">([A-Za-z0-9+/=]+)</script>',raw)
-          assert m
-          src=base64.b64decode(m[1]).decode()
-          anchors=['function accountMessage','async function finish','const synchronized=await syncApi','final-sequence-v847','reveal-progress-score','reveal-current','function regresses','function localUnsaved','const reset=()=>{confirming=false','busy=true;exit.disabled=true']
-          for a in anchors:
-              hits=list(re.finditer(re.escape(a),src,re.I))
-              print('ANCHOR',a,'count',len(hits))
-              for h in hits[-12:]:
-                  radius=1700 if a in ['function accountMessage','async function finish','const synchronized=await syncApi','function regresses','function localUnsaved','busy=true;exit.disabled=true'] else 260
-                  excerpt=src[max(0,h.start()-radius):h.end()+radius]
-                  excerpt=re.sub(r'[A-Za-z0-9+/=_-]{80,}','[redacted-long-token]',excerpt)
-                  print('EXCERPT',excerpt)
-          PY
+          python3 -m pip install playwright
+          python3 -m playwright install --with-deps chromium
+      - name: Verify responsive reveal and preservation
+        run: python3 tests/test-v37.04.01-client.py
+      - name: Record candidate integrity
+        run: sha256sum dist/POKADUEL_V37_04_01_TEST.html > dist/POKADUEL_V37_04_01_TEST.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POKADUEL_V37_04_01_TEST
+          path: |
+            dist/POKADUEL_V37_04_01_TEST.html
+            dist/POKADUEL_V37_04_01_TEST.sha256
+          if-no-files-found: error
+          retention-days: 30
