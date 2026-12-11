@@ -32,13 +32,13 @@ jobs:
           m=re.search(r'<script id="pd3408-game-source" type="application/octet-stream">([A-Za-z0-9+/=]+)</script>',raw)
           assert m
           src=base64.b64decode(m[1]).decode()
-          anchors=['TEST_STALE_STATS_SAVE_BLOCKED','Synchronisation de la progression SOLO','COMPTE CONNECTÉ','V34.12I TEST','RÉVÉLATION DES 5 COLONNES','Sauvegarder et changer','allColumnsRevealed']
+          anchors=['function accountMessage','async function finish','const synchronized=await syncApi','final-sequence-v847','reveal-progress-score','reveal-current','function regresses','function localUnsaved','const reset=()=>{confirming=false','busy=true;exit.disabled=true']
           for a in anchors:
-              for location,body in [('inner',src),('outer',raw[:m.start(1)]+raw[m.end(1):])]:
-                  hits=list(re.finditer(re.escape(a),body,re.I))
-                  print('ANCHOR',location,a,'count',len(hits))
-                  for h in hits[:4]:
-                      excerpt=body[max(0,h.start()-400):h.end()+400]
-                      excerpt=re.sub(r'[A-Za-z0-9+/=_-]{80,}','[redacted-long-token]',excerpt)
-                      print('EXCERPT',excerpt)
+              hits=list(re.finditer(re.escape(a),src,re.I))
+              print('ANCHOR',a,'count',len(hits))
+              for h in hits[-12:]:
+                  radius=1700 if a in ['function accountMessage','async function finish','const synchronized=await syncApi','function regresses','function localUnsaved','busy=true;exit.disabled=true'] else 260
+                  excerpt=src[max(0,h.start()-radius):h.end()+radius]
+                  excerpt=re.sub(r'[A-Za-z0-9+/=_-]{80,}','[redacted-long-token]',excerpt)
+                  print('EXCERPT',excerpt)
           PY
