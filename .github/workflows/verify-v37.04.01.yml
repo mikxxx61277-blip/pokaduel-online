@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --check bootstrap.js && node tests/v3703061-server.cjs
+      - run: node --check bootstrap.js && node tests/v3703061-server.cjs && node tests/v370401-economy-timing.cjs
       - name: Rebuild reference without deployment or live data
         run: |
           python3 archive/v37.03.03.3/restore.py
