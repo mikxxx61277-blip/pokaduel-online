@@ -332,6 +332,16 @@ globalThis.fetch=(input,init={})=>{
         assert social(1,"search",p_alias="CI-Rebuild-1")["ok"]
         print("SOCIAL_REMOVE_BLOCK_UNBLOCK_OK",flush=True)
         print("SOCIAL_CHAT_REAL_TIMEOUT_INTEGRATION_OK",flush=True)
+        # Test the real local Edge runtime with a synthetic function, never the private code.
+        endpoint="/functions/v1/pokaduel-reconstruction-probe"
+        for i in range(2):
+            value=call(endpoint,token=users[i][1],body={})
+            assert value=={"probe":"edge-local-v1","uid":users[i][0]}
+        call(endpoint,token="not-a-valid-jwt",body={},expect=(401,403))
+        call(endpoint,body={},expect=(401,403))
+        call(endpoint,token=users[0][1],method="GET",expect=(405,))
+        print("EDGE_REAL_RUNTIME_TWO_JWT_IDENTITIES_AND_REJECTION_OK",flush=True)
+
 
 
     finally:
