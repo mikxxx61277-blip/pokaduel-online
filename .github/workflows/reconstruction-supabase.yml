@@ -1,0 +1,85 @@
+name: POKADUEL reconstruction - disposable Supabase
+on:
+  push:
+    branches:
+      - reconstruction-v37-04-04-20261212
+    paths:
+      - '.github/workflows/reconstruction-supabase.yml'
+      - 'tests/reconstruction-supabase.sql'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fresh-stack:
+    if: github.ref == 'refs/heads/reconstruction-v37-04-04-20261212'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb
+        with:
+          version: '3.6.0'
+      - name: Prepare disposable stack with only archived migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
+          supabase --version
+          docker version --format '{{.Server.Version}}'
+          mkdir -p "$RUNNER_TEMP/pokaduel-reconstruction"
+          cd "$RUNNER_TEMP/pokaduel-reconstruction"
+          supabase init --help >/dev/null
+          supabase init
+          mkdir -p supabase/migrations
+          cp "$GITHUB_WORKSPACE"/supabase/migrations/*.sql supabase/migrations/
+          test "$(find supabase/migrations -maxdepth 1 -name '*.sql' | wc -l)" -eq 24
+          test ! -f supabase/seed.sql
+          echo MIGRATION_FILES_24_OK
+      - name: Start fresh local Supabase and replay original migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD SUPABASE_URL SUPABASE_SERVICE_ROLE_KEY
+          cd "$RUNNER_TEMP/pokaduel-reconstruction"
+          supabase start --help >/dev/null
+          supabase start > "$RUNNER_TEMP/pokaduel-start.log" 2>&1 || {
+            echo "Fresh stack or migration failed. Diagnostic (no local API credentials):"
+            grep -Ei 'error|failed|SQLSTATE|Applying migration|relation .* does not exist|not found' "$RUNNER_TEMP/pokaduel-start.log" | tail -40 || true
+            exit 1
+          }
+          echo LOCAL_STACK_STARTED
+      - name: Assert migration ledger, RLS, privileges and Vault
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/pokaduel-reconstruction"
+          supabase status --help >/dev/null
+          # Never display status output, which contains disposable credentials.
+          supabase status -o env > "$RUNNER_TEMP/pokaduel-local.env"
+          chmod 600 "$RUNNER_TEMP/pokaduel-local.env"
+          python3 - <<'PY'
+          import os, pathlib, subprocess, urllib.parse
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"pokaduel-local.env"
+          vals=dict(line.split("=",1) for line in p.read_text().splitlines() if "=" in line)
+          url=vals["DB_URL"].strip('"').strip("'")
+          u=urllib.parse.urlsplit(url)
+          assert u.scheme in ("postgresql","postgres") and u.hostname in ("127.0.0.1","localhost","::1"), "Not a loopback database"
+          env={**os.environ,"PGPASSWORD":urllib.parse.unquote(u.password or "")}
+          args=["psql","-X","-h",u.hostname,"-p",str(u.port or 5432),"-U",urllib.parse.unquote(u.username or "postgres"),"-d",u.path.lstrip("/"),"-v","ON_ERROR_STOP=1"]
+          versions=subprocess.check_output(args+["-At","-c","select version from supabase_migrations.schema_migrations order by version"],env=env,text=True).splitlines()
+          expected=sorted(x.name.split("_",1)[0] for x in pathlib.Path("supabase/migrations").glob("*.sql"))
+          assert versions==expected, "Migration ledger mismatch"
+          print("MIGRATION_LEDGER_24_OF_24_OK",flush=True)
+          subprocess.run(args+["-f",str(pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"tests/reconstruction-supabase.sql")],env=env,check=True)
+          PY
+      - name: Stop disposable stack
+        if: always()
+        shell: bash
+        run: |
+          unset SUPABASE_ACCESS_TOKEN SUPABASE_DB_PASSWORD
+          cd "$RUNNER_TEMP/pokaduel-reconstruction" || exit 0
+          supabase stop --help >/dev/null
+          supabase stop --no-backup >/dev/null 2>&1 || true
+          rm -f "$RUNNER_TEMP/pokaduel-local.env" "$RUNNER_TEMP/pokaduel-start.log"
