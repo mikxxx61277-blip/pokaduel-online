@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/reconstruction-supabase.yml'
       - 'tests/reconstruction-supabase.sql'
+      - 'tests/reconstruction-legacy-schema.sql'
+      - 'tests/reconstruction-expected-tables.txt'
   workflow_dispatch:
 permissions:
   contents: read
@@ -72,6 +74,19 @@ jobs:
           expected=sorted(x.name.split("_",1)[0] for x in pathlib.Path("supabase/migrations").glob("*.sql"))
           assert versions==expected, "Migration ledger mismatch"
           print("MIGRATION_LEDGER_24_OF_24_OK",flush=True)
+          root=pathlib.Path(os.environ["GITHUB_WORKSPACE"])
+          expected_tables=set((root/"tests/reconstruction-expected-tables.txt").read_text().splitlines())
+          query="select n.nspname||'.'||c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname in ('public','pd_social_v370301','pd_account_private_test')"
+          def tables():
+              return set(subprocess.check_output(args+["-At","-c",query],env=env,text=True).splitlines())
+          actual=tables()
+          missing=expected_tables-actual
+          extra=actual-expected_tables
+          print("ORIGINAL_REPLAY_TABLES",len(actual),"MISSING",sorted(missing),"EXTRA",sorted(extra),flush=True)
+          assert missing=={"pd_account_private_test.legacy_recovery_v370307"} and not extra, "Unexpected schema difference; refusing supplement"
+          subprocess.run(args+["-f",str(root/"tests/reconstruction-legacy-schema.sql")],env={**env,"PGOPTIONS":"-c pokaduel.reconstruction_disposable=yes"},check=True)
+          assert tables()==expected_tables,"Post-supplement table inventory mismatch"
+          print("EXACT_TABLE_INVENTORY_24_OF_24_OK",flush=True)
           subprocess.run(args+["-f",str(pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"tests/reconstruction-supabase.sql")],env=env,check=True)
           PY
       - name: Stop disposable stack
