@@ -1,0 +1,57 @@
+name: Reconstruction TEST - isolated dependency verification
+on:
+  push:
+    branches:
+      - reconstruction-v37-04-04-20261212
+    paths:
+      - '.github/workflows/reconstruction-dependencies.yml'
+      - 'package.json'
+      - 'yarn.lock'
+      - 'tests/reconstruction-dependencies.cjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_URL: ''
+      SUPABASE_SERVICE_ROLE_KEY: ''
+      POKADUEL_ECONOMY_SECRET: 'synthetic-reconstruction-only'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.14.0'
+      - name: Install recorded Yarn version
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pokaduel-yarn" --no-audit --no-fund yarn@1.22.22
+          echo "$RUNNER_TEMP/pokaduel-yarn/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Resolve candidate then verify frozen installation
+        run: |
+          node --version
+          yarn --version
+          if [ ! -f yarn.lock ]; then
+            yarn install --ignore-scripts --non-interactive
+          fi
+          rm -rf node_modules
+          yarn install --frozen-lockfile --ignore-scripts --non-interactive
+          node -p '"RESOLVED_WS=" + require("ws/package.json").version'
+      - name: Offline syntax and synthetic regression tests
+        run: |
+          node --check bootstrap.js
+          node --check server.js
+          node tests/v3703061-server.cjs
+          node tests/v370401-economy-timing.cjs
+          node tests/reconstruction-dependencies.cjs
+      - name: Record verified lockfile
+        run: |
+          sha256sum yarn.lock
+          node -p '"LOCK_BASE64=" + require("fs").readFileSync("yarn.lock").toString("base64")'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: POKADUEL_RECONSTRUCTION_DEPENDENCIES
+          path: yarn.lock
