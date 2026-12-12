@@ -10,6 +10,7 @@ on:
       - 'tests/reconstruction-expected-tables.txt'
       - 'tests/reconstruction-auth-rest.py'
       - 'tests/reconstruction-transport.cjs'
+      - 'tests/reconstruction-authenticated.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -91,11 +92,6 @@ jobs:
           print("EXACT_TABLE_INVENTORY_24_OF_24_OK",flush=True)
           subprocess.run(args+["-f",str(pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"tests/reconstruction-supabase.sql")],env=env,check=True)
           PY
-      - name: Exercise local Auth and REST with two synthetic identities
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 "$GITHUB_WORKSPACE/tests/reconstruction-auth-rest.py"
       - uses: actions/setup-node@v4
         with:
           node-version: '26.14.0'
@@ -111,6 +107,11 @@ jobs:
         run: |
           set -euo pipefail
           node tests/reconstruction-transport.cjs
+      - name: Verify Auth REST and authenticated POKADUEL full private duel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 "$GITHUB_WORKSPACE/tests/reconstruction-authenticated.py"
       - name: Stop disposable stack
         if: always()
         shell: bash
