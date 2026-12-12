@@ -11,6 +11,7 @@ on:
       - 'tests/reconstruction-auth-rest.py'
       - 'tests/reconstruction-transport.cjs'
       - 'tests/reconstruction-authenticated.py'
+      - 'tests/reconstruction-ranked-boundaries.sql'
   workflow_dispatch:
 permissions:
   contents: read
@@ -112,6 +113,19 @@ jobs:
         run: |
           set -euo pipefail
           python3 "$GITHUB_WORKSPACE/tests/reconstruction-authenticated.py"
+      - name: Check ranked SQL limits and reward eligibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,pathlib,subprocess,urllib.parse
+          p=pathlib.Path(os.environ["RUNNER_TEMP"])/"pokaduel-local.env"
+          vals=dict(line.split("=",1) for line in p.read_text().splitlines() if "=" in line)
+          u=urllib.parse.urlsplit(vals["DB_URL"].strip('"').strip("'"))
+          assert u.hostname in ("127.0.0.1","localhost","::1")
+          env={**os.environ,"PGPASSWORD":urllib.parse.unquote(u.password or "")}
+          subprocess.run(["psql","-X","-h",u.hostname,"-p",str(u.port or 5432),"-U",urllib.parse.unquote(u.username or "postgres"),"-d",u.path.lstrip("/"),"-v","ON_ERROR_STOP=1","-f",str(pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"tests/reconstruction-ranked-boundaries.sql")],env=env,check=True)
+          PY
       - name: Stop disposable stack
         if: always()
         shell: bash

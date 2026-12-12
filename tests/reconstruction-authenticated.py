@@ -152,6 +152,58 @@ globalThis.fetch=(input,init={})=>{
         assert len(ledger)==1
         print("FULL_PRIVATE_DUEL_42_TURNS_RESULT_STATS_HISTORY_SINGLE_MP_DEBIT_OK",flush=True)
         print("AUTHENTICATED_POKADUEL_INTEGRATION_OK",flush=True)
+        # Ranked through the real authenticated server; existing private history stays separate.
+        for i in range(2):
+            lobby(i,"leave")
+            assert lobby(i,"rank-state")["rank"]["rating"]==1000
+            assert lobby(i,"rank-state")["rank"]["played"]==0
+        assert lobby(0,"rank-board")["board"]==[]
+        assert lobby(0,"rank-search")["queue"]["waiting"] is True
+        assert lobby(0,"rank-cancel")["queue"] is None
+        assert lobby(0,"lives")["lives"]["lives"]==4
+        assert lobby(0,"rank-search")["queue"]["waiting"] is True
+        r=lobby(1,"rank-search")["room"]
+        assert r["ranked"] is True
+        a=lobby(0,"status")["room"]
+        assert a["code"]==r["code"] and a["role"]!=r["role"]
+        seat=[None,None]
+        for i in range(2):
+            seat[int(lobby(i,"status")["room"]["role"][1])-1]=i
+        lobby(0,"ready",ready=True)
+        g=lobby(1,"ready",ready=True)["room"]["game"]
+        gid=g["id"]
+        assert g["remaining"]==42
+        for _ in range(42):
+            side=g["turn"]; who=seat[side]
+            g=lobby(who,"draw",gameId=gid,rev=g["rev"])["room"]["game"]
+            if not g["discardUsed"][side]:
+                r=lobby(who,"discard",gameId=gid,rev=g["rev"])["room"]
+            else:
+                col=next(i for i,c in enumerate(g["cols"][side]) if len(c)<5)
+                r=lobby(who,"place",gameId=gid,rev=g["rev"],column=col)["room"]
+            g=r["game"]
+        winner=seat[g["result"]["winner"]]
+        for _ in range(60):
+            if lobby(0,"status")["room"]["game"]["recorded"]: break
+            time.sleep(.25)
+        else: raise AssertionError("Ranked duel not recorded")
+        for i in range(2):
+            rank=lobby(i,"rank-state")["rank"]
+            assert rank["played"]==1 and rank["rating"]==(1016 if i==winner else 984)
+            assert rank["placementRemaining"]==4 and rank["history"][0]["duel_id"]==gid
+            assert lobby(i,"lives")["lives"]["lives"]==3
+            assert lobby(i,"stats")["stats"]["played"]==1
+            rew=lobby(i,"rewards")["rewards"]
+            assert rew["allPlayed"]==2 and rew["played"]==2 and rew["factsMissing"]==0
+            assert rew["xp"]>0 and rew["daily"]["n"]==2 and rew["weekly"]["n"]==2
+        assert lobby(0,"rank-board")["board"]==[]
+        facts=call("/rest/v1/pd_rank_reward_facts_v3720?select=duel_id,facts&duel_id=eq."+gid,key=admin)
+        assert len(facts)==1 and set(facts[0]["facts"])=={"p0","p1","rematch"}
+        assert next(x for x in lobby(winner,"rewards")["rewards"]["items"] if x["id"]=="badge-first")["unlocked"]
+        equipped=lobby(winner,"equip",id="badge-first",on=True)["rewards"]
+        assert equipped["equipped"]["badge"]=="badge-first"
+        print("RANKED_FULL_DUEL_CANCEL_ELO_1016_984_REWARDS_XP_SINGLE_DEBIT_OK",flush=True)
+
     finally:
         proc.terminate()
         try: proc.wait(timeout=5)
