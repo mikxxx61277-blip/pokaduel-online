@@ -203,6 +203,136 @@ globalThis.fetch=(input,init={})=>{
         equipped=lobby(winner,"equip",id="badge-first",on=True)["rewards"]
         assert equipped["equipped"]["badge"]=="badge-first"
         print("RANKED_FULL_DUEL_CANCEL_ELO_1016_984_REWARDS_XP_SINGLE_DEBIT_OK",flush=True)
+        # Social and head-to-head from real authenticated API, no synthetic direct inserts.
+        for i in range(2):
+            lobby(i,"leave")
+        def social(who, action, **args):
+            return call("/rest/v1/rpc/pd_social_v370301",token=users[who][1],body={"p_action":action,**args})
+        def presence(who, action, device=None, **args):
+            return call("/rest/v1/rpc/pd_social_duel_v370302",token=users[who][1],body={"p_action":action,"p_device":device or ("a" if who==0 else "b")*32,**args})
+        uid0,uid1=users[0][0],users[1][0]
+        hit=social(0,"search",p_alias="CI-Rebuild-2")
+        assert hit["ok"] and hit["item"]["id"]==uid1 and hit["item"]["state"]=="available"
+        assert social(0,"request",p_peer=uid1)["ok"]
+        assert social(0,"request",p_peer=uid1)["error"]=="ALREADY"
+        assert social(0,"accept",p_peer=uid1)["ok"] is False
+        assert any(x["id"]==uid0 and x["state"]=="incoming" for x in social(1,"list")["items"])
+        assert social(1,"accept",p_peer=uid0)["ok"]
+        for i,uid in [(0,uid1),(1,uid0)]:
+            assert any(x["id"]==uid and x["state"]=="friend" for x in social(i,"list")["items"])
+        for mode,expected in [("all",2),("private",1),("ranked",1)]:
+            h=call("/rest/v1/rpc/pd_social_history_v370304",token=users[0][1],body={"p_action":"detail","p_peer":uid1,"p_mode":mode})
+            assert h["ok"] and h["total"]==expected and h["summary"]["total"]==expected
+            assert h["summary"]["wins"]+h["summary"]["losses"]==expected
+            if mode=="ranked":
+                assert h["summary"]["elo_count"]==1 and h["summary"]["elo_net"] in (-16,16)
+        print("SOCIAL_SEARCH_REQUEST_ACCEPT_AND_H2H_FILTERS_OK",flush=True)
+        assert presence(0,"pulse",p_state="ready")["ok"]
+        assert presence(0,"invite",p_peer=uid1)["ok"] is False
+        assert presence(1,"pulse",p_state="busy")["ok"]
+        assert presence(0,"invite",p_peer=uid1)["ok"] is False
+        assert presence(1,"pulse",p_state="ready")["ok"]
+        pulse=presence(0,"pulse",p_state="ready")
+        assert any(x["id"]==uid1 and x["status"]=="ready" for x in pulse["friends"])
+        inv=presence(0,"invite",p_peer=uid1)
+        assert inv["ok"]
+        iid=inv["id"]
+        assert any(x["id"]==iid and x["state"]=="pending" and x["direction"]=="in" for x in presence(1,"pulse",p_state="ready")["invites"])
+        assert presence(1,"accept",p_invite=iid)["ok"]
+        # Cannot publish a room from the browser before a server-side bind.
+        assert presence(0,"publish",p_invite=iid,p_code="ABCDEF1234")["ok"] is False
+        r=lobby(0,"create",inviteId=iid,inviteDevice="a"*32)["room"]
+        code=r["code"]
+        assert any(x["id"]==iid and x["state"]=="room" and x["code"]==code for x in presence(1,"pulse",p_state="ready")["invites"])
+        # A wrong device and untagged join are both refused.
+        assert lobby(1,"join",expect=409,code=code,inviteId=iid,inviteDevice="c"*32)["error"]=="ROOM_UNAVAILABLE"
+        assert lobby(1,"join",expect=404,code=code)["error"]=="ROOM_UNAVAILABLE"
+        assert lobby(1,"join",code=code,inviteId=iid,inviteDevice="b"*32)["room"]["role"]=="J2"
+        assert presence(1,"joined",p_invite=iid)["ok"]
+        pulse=presence(1,"pulse",p_state="ready")
+        assert any(x["id"]==iid and x["state"]=="joined" and x["code"] is None for x in pulse["invites"])
+        print("SOCIAL_PRESENCE_INVITATION_SERVER_BIND_DEVICE_GUARD_OK",flush=True)
+        lobby(0,"ready",ready=True)
+        r=lobby(1,"ready",ready=True)["room"]
+        g=r["game"]
+        gid=g["id"]
+        turn=g["turn"]
+        deadline=r["clock"]["at"]
+        assert 40000 <= deadline-r["serverNow"] <= 45000
+        for i in range(2):
+            p=lobby(i,"chat-state",gameId=gid)["progress"]
+            assert p["played"]==2 and p["allowed"][:5]==[True]*5 and p["allowed"][5:]==[False]*5
+        assert lobby(0,"chat-send",expect=409,gameId=gid,message=5)["error"]=="CHAT_LOCKED"
+        sent=lobby(0,"chat-send",gameId=gid,message=0)["message"]
+        assert sent["message"]==0
+        assert lobby(0,"chat-send",expect=409,gameId=gid,message=1)["error"]=="CHAT_COOLDOWN"
+        assert lobby(0,"chat-send",expect=409,gameId=gid,message=99)["error"]=="CHAT_BAD_MESSAGE"
+        r=lobby(1,"status")["room"]
+        assert r["game"]["chatIncoming"]["id"]==sent["id"]
+        assert r["game"]["rev"]==g["rev"] and r["game"]["turn"]==turn
+        # The effective first deadline may change with presence but the turn deadline remains fixed.
+        lobby(0,"status")
+        r=lobby(1,"status")["room"]
+        assert r["clock"]["cause"]=="inaction" and r["clock"]["at"]>=deadline
+        limit=r["clock"]["at"]
+        print("CHAT_DELIVERY_LOCKED_MESSAGES_ANTISPAM_NO_GAME_MUTATION_OK",flush=True)
+        # Keep both players present without playing; check no result before the deadline.
+        while True:
+            a=lobby(0,"status")["room"]; b=lobby(1,"status")["room"]
+            if b["game"]["result"] is not None: break
+            assert b["serverNow"]<=limit+1500
+            remaining=limit-b["serverNow"]
+            time.sleep(max(.05,min(3,remaining/1000-.25)))
+        result=b["game"]["result"]
+        assert result["cause"]=="inaction" and result["winner"]==1-turn
+        assert b["serverNow"]>=limit and b["serverNow"]<=limit+5000
+        for _ in range(60):
+            if lobby(0,"status")["room"]["game"]["recorded"]: break
+            time.sleep(.25)
+        else: raise AssertionError("Inactivity result not persisted")
+        for i in range(2):
+            assert lobby(i,"lives")["lives"]["lives"]==2
+        assert lobby(turn,"stats")["stats"]["inactionLosses"]==1
+        print("REAL_45S_INACTION_FORFEIT_AND_DEBIT_OK",flush=True)
+        for i in range(2): lobby(i,"leave")
+        # A second private duel: one seat stops polling after the first move.
+        code=lobby(0,"create")["room"]["code"]
+        lobby(1,"join",code=code)
+        lobby(0,"ready",ready=True)
+        g=lobby(1,"ready",ready=True)["room"]["game"]
+        gid=g["id"]; absent=g["turn"]; active=1-absent
+        g=lobby(absent,"draw",gameId=gid,rev=g["rev"])["room"]["game"]
+        g=lobby(absent,"place",gameId=gid,rev=g["rev"],column=0)["room"]["game"]
+        time.sleep(.4)
+        g=lobby(active,"draw",gameId=gid,rev=g["rev"])["room"]["game"]
+        r=lobby(active,"place",gameId=gid,rev=g["rev"],column=0)["room"]
+        assert r["game"]["turn"]==absent and r["clock"]["cause"]=="disconnect" and r["clock"]["player"]==absent
+        limit=r["clock"]["at"]
+        while True:
+            r=lobby(active,"status")["room"]
+            if r["game"]["result"] is not None: break
+            assert r["serverNow"]<=limit+1500
+            time.sleep(max(.05,min(3,(limit-r["serverNow"])/1000-.25)))
+        assert limit<=r["serverNow"]<=limit+5000 and r["game"]["result"]["cause"]=="disconnect" and r["game"]["result"]["winner"]==active
+        for _ in range(60):
+            if lobby(active,"status")["room"]["game"]["recorded"]: break
+            time.sleep(.25)
+        else: raise AssertionError("Disconnect result not persisted")
+        assert lobby(absent,"stats")["stats"]["disconnectLosses"]==1
+        for i in range(2):
+            assert lobby(i,"lives")["lives"]["lives"]==1
+            lobby(i,"leave")
+        print("REAL_45S_DISCONNECT_FORFEIT_AND_DEBIT_OK",flush=True)
+        assert social(0,"remove",p_peer=uid1)["ok"]
+        assert not any(x["id"]==uid1 and x["state"]=="friend" for x in social(0,"list")["items"])
+        assert social(0,"block",p_peer=uid1)["ok"]
+        assert social(1,"search",p_alias="CI-Rebuild-1")["ok"] is False
+        assert presence(1,"invite",p_peer=uid0)["ok"] is False
+        assert social(0,"unblock",p_peer=uid1)["ok"]
+        assert social(1,"search",p_alias="CI-Rebuild-1")["ok"]
+        print("SOCIAL_REMOVE_BLOCK_UNBLOCK_OK",flush=True)
+        print("SOCIAL_CHAT_REAL_TIMEOUT_INTEGRATION_OK",flush=True)
+
 
     finally:
         proc.terminate()
