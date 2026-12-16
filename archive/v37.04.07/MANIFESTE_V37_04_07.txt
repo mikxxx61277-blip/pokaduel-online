@@ -1,0 +1,7 @@
+POKADUEL V37.04.07 stable TEST — 16/12/2026
+Validation utilisateur : 9/9 (conseils, scroll, noms et propre compte, progression, fluidité Solo et multijoueur, quitter PC, diagnostic).
+SHA-256 HTML : 54c04af955692323e713584ec39f7463511dc979e65d418769fc400fa08df7c0
+Base V37.04.06 : 343ba41d39ea9b300c8e31168205c8c2f7e6294e74c7ac1d8c3a884dda0f27db
+Serveur TEST : commit 5470935d68acb2f5a3d92aab8facb97622e26a9c (validé lors du déploiement précédent).
+Cette archive contient les fichiers de l'application et ses correctifs ; aucun export de données de comptes.
+La V37.04.08 demeure candidate jusqu'à validation.
