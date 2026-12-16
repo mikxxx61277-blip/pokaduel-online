@@ -1,0 +1,8 @@
+POKADUEL V37.04.08 stable TEST — 16/12/2026
+Validation utilisateur : 6/6. Conseils permanents, quitter et retrouver le plein écran PC, progression, fluidité Solo et multijoueur, diagnostic.
+SHA-256 HTML : 02f6f967a63cffa8537f36bb06e38933a6199b823e68e36ef5bfb441148a3f75
+Base V37.04.07 : 54c04af955692323e713584ec39f7463511dc979e65d418769fc400fa08df7c0
+Serveur TEST de référence : 5470935d68acb2f5a3d92aab8facb97622e26a9c (inchangé dans V37.04.08).
+Branche stable/v37.04.07 conservée : b02ce1d147eb94908b44636c86b36cfe8feb9f09.
+Aucun changement moteur, serveur, données ou schéma. Les correctifs serveur V37.04.07 sont inclus à titre historique ; ne pas réappliquer sur un serveur existant.
+Archive de l’application, pas un export des données de comptes.
