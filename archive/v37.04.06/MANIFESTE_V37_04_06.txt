@@ -1,0 +1,8 @@
+POKADUEL — V37.04.06 stable TEST — 16/12/2026
+Validation utilisateur : 9/9 (Honor/PC, sortie plein écran, progression, Solo, Multi, série).
+SHA-256 HTML : 343ba41d39ea9b300c8e31168205c8c2f7e6294e74c7ac1d8c3a884dda0f27db
+ZIP original V37.04.06 : d52c74d12d817cd3619fc40a7c838299632dbf6a090bdcb0c25a5e7b1c417bc7
+Base V37.04.04 : e6216c7e7b4b998ddde935c98241128aa8a6e16ea6bfb0340e92f45b459d8440
+GitHub serveur TEST en service : bbee4cdb47334f55d93831c5e3da4c4db18d543c
+Archive HTML intégrale ; pas de données de comptes, jetons, secrets ou export de base.
+Le script de reconstruction restitue l'HTML à partir de la V37.04.04 exacte.
