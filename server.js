@@ -964,17 +964,39 @@ encodeURIComponent(day)+
         }
       );
 
+    // V37.04.07: only the authenticated account ranking exposes official avatar names.
+    // The historic results, identity, score and ordering remain untouched.
+    const avatarNames=new Map();
+    let namesAvailable=false;
+    if(req.pdAccount && (rows||[]).length){
+      try{
+        const names=await sb('rpc/pd_daily_avatar_names_v370407',{
+          method:'POST',body:JSON.stringify({p_day:day}),
+          signal:AbortSignal.timeout(3000)
+        });
+        if(!Array.isArray(names))throw new Error('INVALID_DAILY_NAMES');
+        for(const n of names){
+          if(/^ACCT-[a-f0-9]{32}$/.test(n?.player_id||'')&&typeof n.avatar_name==='string'&&n.avatar_name.trim()){
+            avatarNames.set(n.player_id,n.avatar_name);
+          }
+        }
+        namesAvailable=true;
+      }catch(_){console.warn('[DAILY_AVATAR_NAMES_UNAVAILABLE]');}
+    }
+
     return json(
       res,
       200,
       {
         ok:true,
         day,
+        ...(req.pdAccount?{namesAvailable}:{}),
 
         rows:
           (rows||[]).map(
   (r,i)=>({
     ...r,
+    ...(avatarNames.has(r.player_id)?{player_name:avatarNames.get(r.player_id),avatar_name:avatarNames.get(r.player_id)}:{}),
     rank:i+1,
     result_json:
       r&&r.result_json&&typeof r.result_json==='object'
