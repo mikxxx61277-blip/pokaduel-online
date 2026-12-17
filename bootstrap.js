@@ -401,6 +401,97 @@ async function verifyAccount(req,lobbyOnly=false){
  return {h:link[0].profile_hash,owner:hash('v3409:'+u.id+':'+claims.session_id+':'+instance)};
 }
 
+const PD3705=(()=>{
+ 'use strict';
+ const RULES=Object.freeze({graceGames:0,everyGames:null,randomGames:[3,4,5],interstitialGapMs:300000,rewardGapMs:300000,dailyCap:null,simulationMs:3000});
+ const day=t=>{const d=new Date(t);return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');};
+ const pick=()=>3+Math.floor(Math.random()*3);
+ const fresh=t=>({v:1,nextGap:pick(),day:day(t),normal:0,solo:0,multi:0,forfeits:0,shown:0,today:0,lastShownAt:0,lastShownNormal:0,lastRewardAt:0,rewarded:0,rewardStarts:0,closedAuto:0,closedEarly:0,closedHidden:0,displayErrors:0,checks:0,lastCheck:null,lastEnd:'none',lastPlacement:null,seen:[]});
+ const validCount=x=>Number.isSafeInteger(x)&&x>=0;
+ function normalize(s,t){
+  if(!s||s.v!==1)throw Error('INVALID_AD_STATE');
+  for(const k of ['normal','solo','multi','forfeits','shown','today','lastShownNormal','rewarded','rewardStarts','closedAuto','closedEarly','closedHidden','displayErrors','checks'])if(!validCount(s[k]))throw Error('INVALID_AD_STATE');
+  if(s.solo+s.multi!==s.normal||s.lastShownNormal>s.normal||s.today>s.shown)throw Error('INVALID_AD_STATE');
+  for(const k of ['lastShownAt','lastRewardAt'])if(!Number.isFinite(s[k])||s[k]<0)throw Error('INVALID_AD_STATE');
+  if(!Array.isArray(s.seen)||s.seen.some(x=>typeof x!=='string'))throw Error('INVALID_AD_STATE');
+  if(![3,4,5].includes(s.nextGap))s.nextGap=pick();
+  if(s.day!==day(t)){s.day=day(t);s.today=0;}
+  return s;
+ }
+ const remaining=s=>Math.max(0,s.lastShownNormal+s.nextGap-s.normal);
+ function reason(s,t,c={}){
+  if(c.safe!==true||c.active||c.searching||c.reveal||c.fireworks||c.rewardBusy||c.hidden||c.noLife||c.daily||c.otherDialog)return 'UNSAFE_TRANSITION';
+  if(s.lastEnd!=='normal')return 'NO_NORMAL_END';
+  if(remaining(s)>0)return 'GAMES_REMAINING';
+  if(s.lastShownAt&&t-s.lastShownAt<RULES.interstitialGapMs)return 'INTERSTITIAL_GAP';
+  if(s.lastRewardAt&&t-s.lastRewardAt<RULES.rewardGapMs)return 'REWARD_GAP';
+  return 'ELIGIBLE';
+ }
+ function once(s,id){if(!id||s.seen.includes(id))return false;s.seen.push(id);if(s.seen.length>2048)s.seen=s.seen.slice(-2048);return true;}
+ function apply(s,t,e){
+  if(e.type==='start'&&typeof e.id==='string'&&once(s,'s:'+e.id))s.lastEnd='none';
+  if(e.type==='end'&&typeof e.id==='string'&&/^(solo|mp):/.test(e.id)&&once(s,'e:'+e.id)){
+   if(e.normal===true){s.normal++;if(e.id.startsWith('solo:'))s.solo++;else s.multi++;s.lastEnd='normal';}
+   else{s.forfeits++;s.lastEnd='forfeit';}
+  }
+  if(e.type==='reward-start')s.rewardStarts++;
+  if(e.type==='reward'){s.rewarded++;s.lastRewardAt=t;}
+  if(e.type==='check'){s.checks++;s.lastCheck={at:t,placement:String(e.placement),reason:reason(s,t,e.context)};}
+  if((e.type==='claim'&&reason(s,t,e.context)==='ELIGIBLE')||e.type==='paired-claim'){
+   s.shown++;s.today++;s.lastShownAt=t;s.lastShownNormal=s.normal;s.nextGap=pick();s.lastPlacement=String(e.placement);
+   s.lastCheck={at:t,placement:s.lastPlacement,reason:'SIMULATED_SHOWN'};
+  }
+  if(e.type==='close'){if(e.reason==='auto')s.closedAuto++;else if(e.reason==='hidden')s.closedHidden++;else s.closedEarly++;}
+  if(e.type==='error')s.displayErrors++;
+  return s;
+ }
+ function applyOnce(s,t,e){
+  if(!e||typeof e.op!=='string'||!/^([a-f0-9]{32})$/.test(e.op))throw Error('BAD_AD_EVENT');
+  if(!once(s,'op:'+e.op))return s;
+  return apply(s,t,e);
+ }
+ return Object.freeze({reason,apply,applyOnce,fresh,normalize,remaining,RULES});
+})();
+
+/* V37.05.02 TEST only. Separate table, no profile/economy writes. Single Render instance. */
+const AD_TABLE_370502='pd_ad_interstitial_v370502';
+let adQueue370502=Promise.resolve();
+function adLock370502(fn){const run=adQueue370502.then(fn,fn);adQueue370502=run.catch(()=>{});return run;}
+function adState370502(s,now){
+ const x=PD3705.normalize(s,now);
+ if(x.seen.length>2048||x.seen.some(v=>v.length>180)||x.lastShownAt>now||x.lastRewardAt>now)throw Error('BAD_AD_STATE');
+ return x;
+}
+async function adLoad370502(uids){
+ const rows=await sb(AD_TABLE_370502+'?uid=in.('+uids.join(',')+')&select=uid,state',{signal:AbortSignal.timeout(6000)});
+ return new Map(rows.map(r=>[r.uid,adState370502(r.state,Date.now())]));
+}
+async function adSave370502(rows){await sb(AD_TABLE_370502+'?on_conflict=uid',{method:'POST',headers:{Prefer:'resolution=merge-duplicates,return=minimal'},body:JSON.stringify(rows),signal:AbortSignal.timeout(6000)});}
+function adEvent370502(e){
+ if(!e||!/^([a-f0-9]{32})$/.test(e.op)||!['start','end','reward-start','reward','check','claim','close','error'].includes(e.type))throw Error('BAD_AD_EVENT');
+ const x={type:e.type,op:e.op};
+ if(['start','end'].includes(e.type)){if(typeof e.id!=='string'||!/^(solo|mp):[A-Za-z0-9_-]{1,120}$/.test(e.id))throw Error('BAD_AD_GAME');x.id=e.id;x.normal=e.normal===true;}
+ if(e.type==='check'||e.type==='claim'){if(e.placement!=='solo-standard')throw Error('BAD_AD_PLACEMENT');x.placement=e.placement;x.context={safe:e.context?.safe===true};for(const k of ['active','searching','reveal','fireworks','rewardBusy','hidden','noLife','daily','otherDialog'])x.context[k]=e.context?.[k]===true;}
+ if(e.type==='close')x.reason=['auto','hidden','early'].includes(e.reason)?e.reason:'early';
+ return x;
+}
+async function handleAds370502(req,res){
+ try{const {uid}=await verifyAccount(req,true),p=await readJson(req,131072);
+  if(!Array.isArray(p.events)||p.events.length>128)throw Error('BAD_AD_EVENTS');
+  const events=p.events.map(adEvent370502);
+  return await adLock370502(async()=>{const now=Date.now(),states=await adLoad370502([uid]);let state=states.get(uid);
+   if(!state){try{state=p.seed?adState370502({...p.seed,lastShownAt:Math.min(now,p.seed.lastShownAt),lastRewardAt:Math.min(now,p.seed.lastRewardAt)},now):PD3705.fresh(now);}catch(_){state=PD3705.fresh(now);}}
+   for(const e of events)PD3705.applyOnce(state,now,e);
+   if(events.length||!states.has(uid))await adSave370502([{uid,state}]);
+   return json(res,200,{ok:true,state});
+  });
+ }catch(e){const m=String(e?.message||e);return json(res,m.startsWith('BAD_')?400:m==='ACCOUNT_AUTH_REQUIRED'?401:m==='ACCOUNT_TEST_ONLY'?403:503,{ok:false,error:'AD_SYNC_UNAVAILABLE'});}
+}
+function adGaps370502(s,now){return (!s.lastShownAt||now-s.lastShownAt>=300000)&&(!s.lastRewardAt||now-s.lastRewardAt>=300000);}
+async function adPairEligible370502(uids){return adLock370502(async()=>{const states=await adLoad370502(uids),now=Date.now(),a=uids.map(u=>states.get(u));return a.every(s=>s&&adGaps370502(s,now))&&a.some(s=>PD3705.remaining(s)===0&&s.lastEnd==='normal');});}
+async function adPairClaim370502(uids,id){return adLock370502(async()=>{const states=await adLoad370502(uids),now=Date.now();if(uids.some(u=>!states.has(u)))throw Error('AD_STATE_MISSING');if(uids.some(u=>!states.get(u).seen.includes('op:'+id)&&!adGaps370502(states.get(u),now)))throw Error('AD_COOLDOWN');const rows=uids.map(uid=>{const state=states.get(uid);if(!state.seen.includes('op:'+id)){PD3705.applyOnce(state,now,{type:'paired-claim',op:id,placement:'multi-synchronized'});PD3705.apply(state,now,{type:'close',reason:'auto'});}return {uid,state};});await adSave370502(rows);});}
+function cancelAdPause370502(r){r.adPause=null;r.skipAdOnce=true;r.players.forEach(p=>p.ready=false);}
+
 /* V34.12A private authenticated lobby; NO game, economy or profile writes. Single TEST process only. */
 const alphaRooms=new Map(),alphaSeats=new Map(),alphaAttempts=new Map();
 const ALPHA_TTL=10*60*1000,ALPHA_PRESENT=25000;
@@ -746,7 +837,7 @@ function remove(r){rooms.delete(r.code);for(const p of r.players)if(seats.get(p.
 function prune(now){for(const r of rooms.values())if(r.expires<=now)remove(r);for(const [u,a] of attempts)if(a.until<=now)attempts.delete(u);for(const [u,q] of rankQueue)if(now-q.seen>rankTTL)rankQueue.delete(u);}
 setInterval(()=>{
  const now=Date.now();
- for(const room of rooms.values()){settleTimeout(room,now);queueRecord(room);}
+ for(const room of rooms.values()){if(room.adPause&&!room.adPause.committing&&room.adPause.expires<=now)cancelAdPause370502(room);settleTimeout(room,now);queueRecord(room);}
  for(const job of pendingRecords.values())void flushRecord(job.g);
  prune(now);
 },250).unref();
@@ -763,7 +854,7 @@ function finish(g){
  g.result={wins,winner,reason,rows,discards:g.discards};g.turn=null;
 }
 function view(r,uid,now){if(!r)return null;const me=r.players.findIndex(p=>p.uid===uid);if(me<0)return null;const g=r.game;
- return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,ranked:!!r.ranked,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),rating:r.ranked?p.rating:null,you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),chatVersion:1,game:g?{id:g.id,rev:g.rev,chatIncoming:chatIncoming37007(g,me,now),starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
+ return {serverNow:now,clock:g&&!g.result?firstDeadline(r):null,code:r.code,ranked:!!r.ranked,role:'J'+(me+1),players:r.players.map((p,i)=>({role:'J'+(i+1),rating:r.ranked?p.rating:null,you:i===me,ready:p.ready&&!p.left,connected:!p.left&&now-p.seen<=PRESENT,left:!!p.left})),chatVersion:1,adPause:r.adPause?{id:r.adPause.id,phase:r.adPause.phase,ack:r.adPause.ack[me],done:r.adPause.done[me],startAt:r.adPause.startAt||null,endAt:r.adPause.endAt||null}:null,game:g?{id:g.id,rev:g.rev,chatIncoming:chatIncoming37007(g,me,now),starter:g.starter,turn:g.turn,cols:g.cols,remaining:g.deck.length,draw:g.turn===me?g.draw:null,opponentDrawing:g.turn!==me&&!!g.draw,discardUsed:g.discards.map(Boolean),mustDiscard:g.turn===me&&g.counts[me]===21&&!g.discards[me],result:g.result,recorded:g.result?!!g.recorded:null}:null,aborted:!!r.aborted,lifeBlocked:r.lifeBlocked||null,starting:!!r.starting};
 }
 function fail(res,code,error,room,uid,now){return json(res,code,{ok:false,error,room:view(room,uid,now)});}
 return async function(req,res){try{
@@ -833,7 +924,7 @@ return async function(req,res){try{
   if(sent.error)return json(res,409,{ok:false,error:sent.error});
   return json(res,200,{ok:true,gameId:g.id,message:sent.item});
  }
- if(!['create','join','status','ready','leave','draw','place','discard'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
+ if(!['create','join','status','ready','leave','draw','place','discard','ad-ack','ad-done','ad-cancel'].includes(action))return fail(res,400,'BAD_ACTION',r,uid,now);
  if(action==='create'||action==='join'){
   rankQueue.delete(uid);
   if(r)return fail(res,409,'ALREADY_IN_ROOM',r,uid,now);
@@ -878,7 +969,28 @@ return async function(req,res){try{
  const me=r.players.findIndex(x=>x.uid===uid);if(me<0)return fail(res,403,'NOT_MEMBER',null,uid,now);
  settleTimeout(r,now);
  r.players[me].seen=now;r.expires=now+TTL;
- if(action==='leave'){
+ if(r.adPause&&r.adPause.expires<=now)cancelAdPause370502(r);
+ if(action==='ad-ack'||action==='ad-done'||action==='ad-cancel'){
+  const a=r.adPause;
+  if(!a||p.adId!==a.id)return json(res,200,{ok:true,room:view(r,uid,Date.now()),stage:'GAME_TEST'});
+  if(action==='ad-cancel'){if(!a.committing)cancelAdPause370502(r);return json(res,200,{ok:true,room:view(r,uid,Date.now()),stage:'GAME_TEST'});}
+  if(action==='ad-ack'&&a.phase==='prepare'){
+   a.ack[me]=true;if(a.ack.every(Boolean)){a.phase='playing';a.startAt=Date.now()+5000;a.endAt=a.startAt+3000;a.expires=a.endAt+12000;}
+  }
+  if(action==='ad-done'&&a.phase==='playing'&&now>=a.endAt&&now<a.expires){
+   a.done[me]=true;
+   if(a.done.every(Boolean)&&!a.committing){
+    a.committing=true;const prior=r.game,players=r.players.map(x=>x.uid);
+    try{await adPairClaim370502(players,a.id);
+      if(rooms.get(r.code)===r&&r.adPause===a&&r.game===prior&&r.players.every((x,i)=>x.uid===players[i]&&seats.get(x.uid)===r.code&&!x.left&&x.ready)){
+       r.adPause=null;r.skipAdOnce=false;start(r,Date.now());
+      }
+    }catch(_){if(r.adPause===a)cancelAdPause370502(r);}
+   }
+  }
+  return json(res,200,{ok:true,room:view(r,uid,Date.now()),stage:'GAME_TEST'});
+ }
+ if(action==='leave'){if(r.adPause)cancelAdPause370502(r);
   if(!r.game){remove(r);return json(res,200,{ok:true,room:null,stage:'GAME_TEST'});}
   const g=r.game;
   if(!g.result){g.result={kind:'timeout',cause:'abandon',winner:1-me,reason:'Abandon du duel',rows:[],wins:[0,0],discards:g.discards};g.turn=null;g.draw=null;g.rev++;}
@@ -893,7 +1005,9 @@ return async function(req,res){try{
   if(r.game?.result&&!r.game.recorded){queueRecord(r);void flushRecord(r.game);return fail(res,409,'RESULT_SAVING',r,uid,now);}
   if(r.players.some(p=>p.left))return fail(res,409,'OPPONENT_LEFT',r,uid,now);
   if(r.game&&!r.game.result)return fail(res,409,'GAME_ACTIVE',r,uid,now);
+  if(r.adPause)return fail(res,409,'READY_CHANGED',r,uid,now);
   r.players[me].ready=p.ready===true;
+  r.players[me].adVersion=p.adVersion===370502?370502:0;
   r.lifeBlocked=null;
   if(r.players.length===2&&r.players.every(x=>x.ready&&now-x.seen<=PRESENT)&&!r.starting){
    // A previous terminal result must finish saving before either player can launch any new match.
@@ -916,7 +1030,13 @@ return async function(req,res){try{
      r.players.forEach(x=>x.ready=false);return fail(res,409,'NO_MP_LIFE',r,uid,stamp);
     }
     if(r.players.some(x=>pendingFor(x.uid))){r.lifeBlocked='RESULT_SAVING';r.players.forEach(x=>x.ready=false);return fail(res,409,'RESULT_SAVING',r,uid,stamp);}
-    start(r,stamp);
+    if(!r.skipAdOnce&&r.players.every(x=>x.adVersion===370502)){
+     let eligible=false;try{eligible=await adPairEligible370502(players);}catch(_){}
+     const after=Date.now();
+     if(rooms.get(r.code)!==r||r.game!==prior||!r.players.every((x,i)=>x.uid===players[i]&&seats.get(x.uid)===r.code&&!x.left&&x.ready&&after-x.seen<=PRESENT))return fail(res,409,'READY_CHANGED',rooms.get(seats.get(uid)),uid,after);
+     if(eligible){r.adPause={id:crypto.randomBytes(16).toString('hex'),phase:'prepare',ack:[false,false],done:[false,false],expires:after+30000};return json(res,200,{ok:true,room:view(r,uid,after),stage:'GAME_TEST'});}
+    }
+    r.skipAdOnce=false;start(r,Date.now());
    }catch(e){r.players.forEach(x=>x.ready=false);r.lifeBlocked='LIFE_UNAVAILABLE';return fail(res,503,'LIFE_UNAVAILABLE',r,uid,Date.now());}
    finally{r.starting=false;}
   }
@@ -954,6 +1074,7 @@ async function handleAccount(req,res,listener){
  const path=req.url.slice('/account'.length);
  if(path==='/lobby')return handleAlphaLobby(req,res);
  if(path==='/lobby-game')return betaLobby(req,res);
+ if(path==='/ad-interstitial-v370502')return handleAds370502(req,res);
  if(path==='/solo-create')return createSolo3703061(req,res);
  if(!accountPaths.has(path)&&!['/session/open','/session/close'].includes(path))return json(res,404,{ok:false,error:'ACCOUNT_ROUTE_DISABLED'});
  try{
@@ -970,5 +1091,5 @@ async function handleAccount(req,res,listener){
 }
 
 const original=http.createServer.bind(http);
-http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,accountChatV37007:SUPABASE_URL===ACCOUNT_TEST_URL,accountSecurityV3703061:SUPABASE_URL===ACCOUNT_TEST_URL,multiplayerTurnSeconds:45,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
+http.createServer=function(listener){return original(async(req,res)=>{if(req.method==='OPTIONS'&&req.url.startsWith('/account/'))return json(res,204,{});if(req.method==='POST'&&req.url.startsWith('/account/'))return handleAccount(req,res,listener);if(req.method==='GET'&&req.url==='/health')return json(res,200,{ok:true,app:'POKADUEL',version:'20.00',accountSoloTest:SUPABASE_URL===ACCOUNT_TEST_URL,accountTransferV34082:SUPABASE_URL===ACCOUNT_TEST_URL,accountRefreshV3409:SUPABASE_URL===ACCOUNT_TEST_URL,accountDailyV3410:SUPABASE_URL===ACCOUNT_TEST_URL,accountRewardTestV34113:SUPABASE_URL===ACCOUNT_TEST_URL,accountLobbyV3412A:SUPABASE_URL===ACCOUNT_TEST_URL,accountGameV3412B:SUPABASE_URL===ACCOUNT_TEST_URL,accountChatV37007:SUPABASE_URL===ACCOUNT_TEST_URL,accountSecurityV3703061:SUPABASE_URL===ACCOUNT_TEST_URL,advertisingV370502:SUPABASE_URL===ACCOUNT_TEST_URL,multiplayerTurnSeconds:45,economyServer:true,economyAuthority:'server',maxLives:MAX,regenMinutes:30,dailyFreeServer:true,languageServer:true,rewardedReceipt:true,adMinimumViewSeconds:Math.ceil(AD_MIN/1000)});if(req.method==='POST'&&req.url.startsWith('/economy/'))return handleEconomy(req,res);if(req.method==='POST'&&req.url==='/stats/solo-result')return recordSoloResult(req,res);if(req.method==='POST'&&req.url==='/stats/save')return authoritativeStatsSave(req,res);if(req.method==='POST'&&req.url==='/stats/init')return authoritativeStatsInit(req,res);return listener(req,res)});};
 require('./server.js');
