@@ -1,0 +1,9 @@
+POKADUEL V37.05.02 — référence validée le 17/12/2026
+Validation utilisateur : deux comptes distincts, Honor et ordinateur ; multijoueur impeccable ; compte 24 et compte 27 distincts ; reprise longue, synchronisation des publicités confirmée dans le diagnostic Solo. La synchronisation sur deux appareils reste à spécifiquement contrôler si non observée.
+Source serveur TEST : 1c77d20db1b73d37f0f7c3d0fd9734985dcf2008
+Archive HTML/ZIP conservées dans le dossier privé POKADUEL.
+SHA-256 HTML: 89cb8ac22ee5b26e88e14a3fe6d7f44d82a4f591dad1ab87f9c9c559fb73cf53
+SHA-256 ZIP: 66abfb3580e4a13672b9aaa137f664184260e46313e08723ec85c384e7c7c19c
+SHA-256 bootstrap.js: c300ebb911b908330128f3a9cc3b10c840629a022ba89b9e17566d0aa3cfc305
+Migration TEST 20261217184417_pd_ad_interstitial_v370502_test.sql.
+Aucun changement PROD.
