@@ -1,0 +1,15 @@
+POKADUEL V37.04.10 — STABLE TEST · 17/12/2026
+Validation utilisateur : « Tout est OK » après résolution du blocage PC via reprise de session. Tutoriel Honor confirmé, PC validé.
+Fichier jouable conservé sans modification : POKADUEL_V37_04_10_TEST.html
+SHA-256 HTML : 19162f52c730138d2109aac48b3ac3683a8cd00e71dde3b767a901b16ef83c32
+Base exacte de restauration V37.04.08 : 02f6f967a63cffa8537f36bb06e38933a6199b823e68e36ef5bfb441148a3f75
+Base intermédiaire V37.04.09 : 0094d556f2ff67162e602af8e504a9cc7eb25169a8d28b8a0a6a09480b9af6b6
+Restauration : python restore_v37_04_10.py POKADUEL_V37_04_08_TEST.html SORTIE.html
+Restauration effectuée et comparée octet par octet au fichier original.
+SHA-256 script de restauration : b20185aeb4d2077cac6bc455bd2c732615f057df77a0d6c798a3a6e0380e625f
+GitHub : mikxxx61277-blip/pokaduel-online, branche stable/v37.04.10 ; commit du script e5404ac9ef033e7226a36b5fcfb8f928552fe3f5 ; contenu relu et comparé exactement.
+Branche précédente stable/v37.04.08 conservée : 31e01734671917af5d69ef371593d88f56a3d9c9
+Modules historiques conservés : IA 33.52 ; révélation finale 33.56 ; diagnostic hérité 33.66A.1.
+Référence historique du serveur TEST : 5470935d68acb2f5a3d92aab8facb97622e26a9c (aucun changement de serveur ou de schéma pour ce jalon).
+Publicités récompensées simulées ; interstitielles désactivées ; aucune régie connectée.
+Cette archive est une sauvegarde de l’application, pas un export des données de comptes. Aucun changement de données, déploiement, serveur ou production. Les correctifs SQL/serveur précédents sont conservés comme historique : ne pas les réappliquer sur un serveur existant.
