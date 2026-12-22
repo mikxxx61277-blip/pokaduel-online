@@ -3,6 +3,9 @@
 const http=require('http');
 const WebSocket=require('ws');
 const crypto=require('crypto');
+const PROFILE_STATE_MAX_BYTES=512*1024, PROFILE_REQUEST_MAX_BYTES=1024*1024;
+function profileStateTooLarge(value){return value!=null&&Buffer.byteLength(JSON.stringify(value),'utf8')>PROFILE_STATE_MAX_BYTES;}
+
 
 const PORT=Number(process.env.PORT||10000);
 const HOST='0.0.0.0';
@@ -1258,14 +1261,9 @@ out.online={
           r.playerState
         );
 
-      if(
-        playerStateText.length<=50000
-      ){
-        out.playerState=
-          JSON.parse(
-            playerStateText
-          );
-      }
+      // Reads never discard a previously stored profile just because it is large.
+      // Bound the client payload and merged state at the write boundary instead.
+      out.playerState=JSON.parse(playerStateText);
     }catch(e){}
   }
   return out;
@@ -1621,7 +1619,8 @@ async function postStatsInit(
 ){
   try{
     const p=
-      await readJson(req);
+      await readJson(req,PROFILE_REQUEST_MAX_BYTES);
+    if(profileStateTooLarge(p.stats?.playerState))return json(res,409,{ok:false,error:'PROFILE_STATE_TOO_LARGE'});
 
     const code=
       validateSyncCode(
@@ -1830,7 +1829,8 @@ async function postStatsSave(
 ){
   try{
     const p=
-      await readJson(req);
+      await readJson(req,PROFILE_REQUEST_MAX_BYTES);
+    if(profileStateTooLarge(p.stats?.playerState))return json(res,409,{ok:false,error:'PROFILE_STATE_TOO_LARGE'});
 
     const code=
       validateSyncCode(
@@ -1878,7 +1878,7 @@ async function postStatsSave(
     }
     stats.online = current.online;
     stats.playerState = preserveProfileProgress(current.playerState, stats.playerState);
-    if (stats.playerState && JSON.stringify(stats.playerState).length > 50000) {
+    if (profileStateTooLarge(stats.playerState)) {
       return json(res,409,{ok:false,error:'PROFILE_STATE_TOO_LARGE',stats:current});
     }
     // Conditional update: a concurrent writer must not be silently overwritten.
