@@ -1,0 +1,15 @@
+POKADUEL V37.26.01 — STABLE TEST
+Validation fonctionnelle : 22 décembre 2026.
+Serveur TEST de référence : 354294ecf3936b8626cd8b03c66a33c7e11b4b99
+Arbre serveur de référence : 1e9f086f08baad6838ab62be6264b27ab0902fdc
+Branche de déploiement : security/profile-v33-65
+Déploiement TEST : dep-dclcqkdg1s2s73aj2js0
+Client validé, identique au TEST V37.26.01 : 12 470 020 octets
+SHA-256 : c6d7fdb64964f5032fe3b09539bebf3dab8bef92b112f7c383618f610e26081b
+Git blob SHA-1 : 989a705a9dd5a9f6abc8f9c062497f812930377b
+Client HTML et archive de restauration conservés dans le stockage privé du propriétaire ; non publiés dans ce dépôt public.
+Validation : Honor et ordinateur, Solo et multijoueur privé/classé. 8 parties Solo ; 3 duels multijoueur observés des deux côtés.
+80 synchronisations Solo réussies, 0 échec ; 1 407 requêtes multijoueur réussies, 0 échec.
+Correctif de capacité : état 512 Kio UTF-8 ; requêtes init/save 1 Mio.
+Aucune modification de la production, aucune migration nouvelle. Les fichiers SQL existants sont figés avec la source serveur.
+Limites : performance Solo à poursuivre, déconnexion/inaction à retester, capacité finie. Publicités simulées uniquement.
