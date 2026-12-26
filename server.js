@@ -758,6 +758,26 @@ async function sb(
   return data;
 }
 
+
+function checkedTime35(times,start,now=Date.now()){
+ if(!Number.isSafeInteger(start)||!Array.isArray(times)||times.length!==21||
+    !times.every(ms=>Number.isSafeInteger(ms)&&ms>0&&ms<=86400000))return null;
+ const sum=times.reduce((x,y)=>x+y,0);
+ return sum>=2100&&sum<=now-start+21?sum:null;
+}
+// Only rerank complete groups, retaining historical order if any duration is missing.
+function order35(rows){
+ const key=r=>JSON.stringify([r.won,r.columns_won,r.non_win_total,r.non_win_worst,r.win_total]);
+ for(let i=0,j;i<rows.length;i=j){
+  for(j=i+1;j<rows.length&&key(rows[i])===key(rows[j]);j++);
+  const group=rows.slice(i,j);
+  if(group.length>1&&group.every(r=>Number.isSafeInteger(r.result_json?.decisionMs35))){
+   group.sort((a,b)=>a.result_json.decisionMs35-b.result_json.decisionMs35);
+   rows.splice(i,group.length,...group);
+  }
+ }
+ return rows;
+}
 async function postDaily(
   req,
   res
@@ -833,6 +853,7 @@ async function postDaily(
         verified:true,
 
         ...s,
+        decisionMs35:checkedTime35(p.decisionTimes35,req.pdAccount?.start35),
 
         humanDiscard:
           p.humanDiscard||null,
@@ -996,7 +1017,7 @@ encodeURIComponent(day)+
         ...(req.pdAccount?{namesAvailable}:{}),
 
         rows:
-          (rows||[]).map(
+          order35(rows||[]).map(
   (r,i)=>({
     ...r,
     ...(avatarNames.has(r.player_id)?{player_name:avatarNames.get(r.player_id),avatar_name:avatarNames.get(r.player_id)}:{}),
