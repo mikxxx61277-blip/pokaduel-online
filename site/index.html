@@ -26,15 +26,15 @@ let d=document.getElementById('avis16');if(d){if(!d.open)d.showModal();return}
 d=document.createElement('dialog');d.id='avis16';d.dataset.pd3710Ignore='';document.body.append(d);
 const questions=[["1. Première impression","Quelle est ta première impression en découvrant POKADUEL ?"],["2. Accès au jeu","L’accueil, la navigation et la connexion te semblent-ils simples ?"],["3. Compréhension","Le tutoriel et les explications de POKA aident-ils à comprendre les règles et le but ?"],["4. Jouabilité","Comprends-tu où placer les cartes et pourquoi tu gagnes ou perds ?"],["5. Graphismes","Comment juges-tu les cartes, les personnages, les décors et les animations ?"],["6. Fluidité","Le jeu est-il fluide, réactif et confortable sur ton appareil ?"],["7. Stratégie","Les choix de cartes, les adversaires et la difficulté te semblent-ils intéressants ?"],["8. Immersion","As-tu pris du plaisir et t’es-tu senti plongé dans le duel ?"],["9. Envie de revenir","Aurais-tu envie de rejouer à POKADUEL et de le recommander ?"]]
 ;
-d.innerHTML='<header>Ton premier retour · V39.17<button type="button">Fermer</button></header><form><p>1 = très négatif · 5 = excellent. Laisse « Non testé » si tu n’as pas essayé.</p>'+
+d.innerHTML='<header>Ton premier retour · V39.18<button type="button">Fermer</button></header><form><p>1 = très négatif · 5 = excellent. Laisse « Non testé » si tu n’as pas essayé.</p>'+
 ['Code testeur','Appareil','Pseudo ou avatar','Expérience','Étape atteinte'].map((l,i)=>'<label>'+l+'<input '+(i===0?'required':'')+' maxlength="65" autocomplete="off"></label>').join('')+
 questions.map(([label,txt])=>'<label><span><small>'+label+'</small>'+txt+'</span><select><option value="">Non testé</option>'+[1,2,3,4,5].map(x=>'<option>'+x+'</option>').join('')+'</select></label>').join('')+
 '<p>10. Ton avis libre</p>Ce que tu as apprécié<textarea maxlength="1500"></textarea>Ce que tu améliorerais<textarea maxlength="1500"></textarea><p>Aide · pokaduel1@gmail.com. Aucun envoi automatique. Tu peux transmettre ton avis à Michaël après le test.</p><button type="submit">Enregistrer mon avis</button> <button type="button" class="copier">Copier</button><p role="status"></p></form>';
 d.querySelector('button').onclick=()=>d.close();
 const form=d.querySelector('form'),status=form.querySelector('[role=status]');
-function row(){const v=[...d.querySelectorAll('input,select,textarea')].map(e=>e.value.trim().replace(/[\r\n\t]/g,' ').replace(/^[=+@-]/,"'$&"));const notes=v.slice(5,14).filter(Boolean).map(Number);return [v[0],new Date().toLocaleDateString('fr-FR'),'V39.17',...v.slice(1,14),notes.length?(notes.reduce((s,n)=>s+n,0)/notes.length).toFixed(2).replace('.',','):'',...v.slice(14)]}
+function row(){const v=[...d.querySelectorAll('input,select,textarea')].map(e=>e.value.trim().replace(/[\r\n\t]/g,' ').replace(/^[=+@-]/,"'$&"));const notes=v.slice(5,14).filter(Boolean).map(Number);return [v[0],new Date().toLocaleDateString('fr-FR'),'V39.18',...v.slice(1,14),notes.length?(notes.reduce((s,n)=>s+n,0)/notes.length).toFixed(2).replace('.',','):'',...v.slice(14)]}
 form.onsubmit=e=>{e.preventDefault();const a=document.createElement('a'),keys=['Code testeur','Date','Version','Appareil','Pseudo','Expérience','Étape',...questions.map(x=>x[0]),'Moyenne','Points appréciés','À améliorer'];const csv=[keys,row()].map(r=>r.map(v=>'"'+v.replace(/"/g,'""')+'"').join(';')).join('\r\n');
-a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='POKADUEL_Avis_V39_17.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);status.textContent='Export CSV demandé. Vérifie tes téléchargements.'};
+a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download='POKADUEL_Avis_V39_18.csv';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);status.textContent='Export CSV demandé. Vérifie tes téléchargements.'};
 form.querySelector('.copier').onclick=async()=>{if(!form.reportValidity())return;try{await navigator.clipboard.writeText(row().join('\t'));status.textContent='Avis copié pour le tableau de suivi.'}catch{status.textContent='Utilise « Enregistrer mon avis ».'}};
 if(window.submitAvis17){const b=document.createElement('button');b.type='button';b.textContent='Transmettre au créateur';b.onclick=async()=>{if(!form.reportValidity())return;b.disabled=true;try{await window.submitAvis17(row());status.textContent='Avis transmis'}catch{status.textContent='Envoi non confirmé. Tu peux conserver le CSV.'}finally{b.disabled=false}};form.append(b)}
 d.showModal()}
@@ -55,19 +55,19 @@ d.showModal()}
  return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:new TextEncoder().encode(name)},key,b.subarray(12)));
  };
  const text=new TextDecoder();
- $('root').innerHTML=text.decode(await decode('accueil3917.bin'));
+ $('root').innerHTML=text.decode(await decode('accueil3918.bin'));
  async function start(mode){
  $('play').hidden=$('login').hidden=true;$('load').hidden=false;
  const bar=document.querySelector('progress');bar.value=0;
  try{
- const files=["jeu3917-00.bin", "jeu3917-01.bin", "jeu3917-02.bin", "jeu3917-03.bin", "jeu3917-04.bin", "jeu3917-05.bin", "jeu3917-06.bin", "jeu3917-07.bin", "jeu3917-08.bin", "jeu3917-09.bin", "jeu3917-10.bin", "jeu3917-11.bin", "jeu3917-12.bin", "jeu3917-13.bin", "jeu3917-14.bin", "jeu3917-15.bin", "jeu3917-16.bin", "jeu3917-17.bin", "jeu3917-18.bin", "jeu3917-19.bin", "jeu3917-20.bin", "jeu3917-21.bin", "jeu3917-22.bin"],parts=[];let i=0,done=0;
+ const files=["jeu3918-00.bin", "jeu3918-01.bin", "jeu3918-02.bin", "jeu3918-03.bin", "jeu3918-04.bin", "jeu3918-05.bin", "jeu3918-06.bin", "jeu3918-07.bin", "jeu3918-08.bin", "jeu3918-09.bin", "jeu3918-10.bin", "jeu3918-11.bin", "jeu3918-12.bin", "jeu3918-13.bin", "jeu3918-14.bin", "jeu3918-15.bin", "jeu3918-16.bin", "jeu3918-17.bin", "jeu3918-18.bin", "jeu3918-19.bin", "jeu3918-20.bin", "jeu3918-21.bin", "jeu3918-22.bin"],parts=[];let i=0,done=0;
  const update=()=>{$('msg').textContent='Ouverture du jeu · '+Math.round(100*done/files.length)+' %';bar.value=100*done/files.length};
  update();
  async function run(){while(i<files.length){const n=i++;parts[n]=await decode(files[n]);done++;update()}}
  const ok=await Promise.allSettled([run(),run(),run()]);if(ok.some(x=>x.status!=='fulfilled'))throw Error();
  $('msg').textContent='Préparation du plateau…';
  const source=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).text();
- if(!source.includes('data-pokaduel-build="39.17"'))throw Error();
+ if(!source.includes('data-pokaduel-build="39.18"'))throw Error();
  document.open();document.write(source.replace('/*ROUTE39*/false',mode==='login'?'true':'false'));document.close()
  }catch(e){$('play').hidden=$('login').hidden=false;$('msg').textContent='Chargement interrompu. Vérifie ta connexion et réessaie.'}
  }
