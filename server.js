@@ -770,10 +770,17 @@ function order35(rows){
  const key=r=>JSON.stringify([r.won,r.columns_won,r.non_win_total,r.non_win_worst,r.win_total]);
  for(let i=0,j;i<rows.length;i=j){
   for(j=i+1;j<rows.length&&key(rows[i])===key(rows[j]);j++);
-  const group=rows.slice(i,j);
-  if(group.length>1&&group.every(r=>Number.isSafeInteger(r.result_json?.decisionMs35))){
-   group.sort((a,b)=>a.result_json.decisionMs35-b.result_json.decisionMs35);
-   rows.splice(i,group.length,...group);
+  if(j===i+1)continue;
+  const g=rows.slice(i,j).map(r=>({r,h:r.result_json?.duels?.map(d=>d?.human)}));
+  if(!g.every(x=>x.h?.length===5&&x.h.every(h=>Number.isInteger(h?.c)&&Array.isArray(h.t))))continue;
+  for(const x of g)x.v=x.h.map(ordinal).sort((a,b)=>b-a);
+  const cmp=(a,b)=>{for(let k=0;k<5;k++)if(a.v[k]!==b.v[k])return b.v[k]-a.v[k];return 0};
+  g.sort(cmp);
+  for(let u=0,v;u<g.length;u=v){
+   for(v=u+1;v<g.length&&!cmp(g[u],g[v]);v++);
+   const part=g.slice(u,v).map(x=>x.r);
+   if(part.every(r=>Number.isSafeInteger(r.result_json.decisionMs35)))part.sort((a,b)=>a.result_json.decisionMs35-b.result_json.decisionMs35);
+   rows.splice(i+u,part.length,...part);
   }
  }
  return rows;
