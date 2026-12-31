@@ -1,0 +1,1 @@
+{"name":"POKADUEL","short_name":"POKADUEL","id":"/","scope":"/","display":"standalone","theme_color":"#010614","background_color":"#010614","icons":[{"src":"/poka-192.png","sizes":"192x192","type":"image/png"},{"src":"/poka-512.png","sizes":"512x512","type":"image/png"},{"src":"/poka-safe.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}
